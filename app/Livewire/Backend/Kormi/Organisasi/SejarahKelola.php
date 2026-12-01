@@ -53,6 +53,12 @@ class SejarahKelola extends Component
         ];
     }
 
+    protected $messages = [
+        'uploadGambar.image' => 'Berkas gambar harus berupa gambar.',
+        'uploadGambar.mimes' => 'Format gambar harus jpg, jpeg, png, atau webp.',
+        'uploadGambar.max'   => 'Ukuran gambar maksimal 10 MB.',
+    ];
+
     public function updatedCari(): void
     {
         $this->resetPage();
@@ -94,10 +100,26 @@ class SejarahKelola extends Component
 
         $pathGambar = $this->gambar_url;
         if ($this->uploadGambar) {
-            if ($this->editId && !empty($this->gambar_url)) {
+            // Unggah lebih dulu; berkas lama baru dihapus setelah yang baru pasti
+            // tersimpan, supaya unggahan yang ditolak tidak menghapus berkas aktif.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadGambar, 'sejarah');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadGambar', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadGambar', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->gambar_url) && $this->gambar_url !== $pathBaru) {
                 $storage->hapusFile($this->gambar_url);
             }
-            $pathGambar = $storage->uploadGambar($this->uploadGambar, 'sejarah');
+
+            $pathGambar = $pathBaru;
         }
 
         $data = [

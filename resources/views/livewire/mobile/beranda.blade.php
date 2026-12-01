@@ -148,7 +148,7 @@
                 @foreach($eventList as $ev)
                     <div class="kd-item">
                         <span class="kd-item-thumb">
-                            <img src="{{ $ev->banner_url ?? asset('assets/image/event-card-bg.jpg') }}" alt="{{ $ev->judul_event }}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1461896836934-bd45ba0fcf5b?q=80&w=800'">
+                            <img src="{{ $ev->banner_gambar_url ?: asset('assets/image/event-card-bg.jpg') }}" alt="{{ $ev->judul_event }}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1461896836934-bd45ba0fcf5b?q=80&w=800'">
                         </span>
                         <span class="kd-item-body">
                             <span class="kd-item-title">{{ $ev->judul_event }}</span>

@@ -798,8 +798,8 @@
                                     </div>
                                     <h4 class="font-black text-slate-900 text-sm leading-snug mb-1">{{ $cab->nama_cabang }}</h4>
                                     <p class="text-xs text-slate-500 mb-2">Kategori: <strong class="text-slate-700">{{ $cab->kategori_peserta }}</strong></p>
-                                    @if($cab->aturan_juknis_url)
-                                        <a href="{{ app(\App\Services\StorageService::class)->getTemporaryUrl($cab->aturan_juknis_url) }}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 hover:text-emerald-700 mb-2">
+                                    @if($cab->aturan_juknis_tautan_url)
+                                        <a href="{{ $cab->aturan_juknis_tautan_url }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 hover:text-emerald-700 mb-2">
                                             <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
                                             <span>Unduh Dokumen Juknis</span>
                                         </a>
@@ -959,9 +959,9 @@
                     :saved-path="$cabang_juknis_url"
                     name="uploadJuknis"
                     accept=".pdf,.doc,.docx"
-                    :max-size-m-b="10"
+                    :max-size-m-b="50"
                     title="Unggah Dokumen Juknis"
-                    subtitle="Format PDF, DOC, DOCX (Maksimal 10MB)"
+                    subtitle="Format PDF, DOC, DOCX (Maksimal 50 MB)"
                 />
             </x-form.field>
 

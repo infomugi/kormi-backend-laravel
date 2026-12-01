@@ -56,7 +56,10 @@ class UnduhanKelola extends Component
             'ekstensi_berkas'=> 'required|max:10',
         ];
 
-        $rules['uploadBerkas'] = 'nullable|file|mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,zip,rar|max:51200';
+        // RAR dan PPT lama sengaja tidak didukung: libmagic tidak dapat membedakannya
+        // secara andal sehingga upload semacam ini selalu berujung kegagalan. Untuk RAR,
+        // StorageService membalas dengan pesan Indonesia yang menyebut solusi ZIP.
+        $rules['uploadBerkas'] = 'nullable|file|mimes:pdf,doc,docx,xls,xlsx,pptx,zip|max:51200';
 
         return $rules;
     }
@@ -66,7 +69,7 @@ class UnduhanKelola extends Component
         'kategori_id.required'    => 'Kategori wajib dipilih.',
         'uploadBerkas.required'   => 'File dokumen wajib diunggah untuk data baru.',
         'uploadBerkas.file'       => 'Harus berupa file.',
-        'uploadBerkas.mimes'      => 'Format file harus: pdf, doc, docx, xls, xlsx, ppt, pptx, zip, atau rar.',
+        'uploadBerkas.mimes'      => 'Format file harus: pdf, doc, docx, xls, xlsx, pptx, atau zip. Format rar tidak didukung — kemas ulang menjadi zip.',
         'uploadBerkas.max'        => 'Ukuran file maksimal 50 MB.',
     ];
 
@@ -171,12 +174,15 @@ class UnduhanKelola extends Component
 
     /**
      * Update ekstensi dan ukuran otomatis saat file dipilih.
+     *
+     * Ekstensi dibaca dari ISI berkas (lewat StorageService), bukan dari nama file klien,
+     * supaya badge "Format" sama dengan ekstensi kunci object yang nanti ditulis ke bucket.
      */
     public function updatedUploadBerkas(): void
     {
         if ($this->uploadBerkas) {
             $storage = app(StorageService::class);
-            $this->ekstensi_berkas = $storage->getEkstensi($this->uploadBerkas);
+            $this->ekstensi_berkas = $storage->ekstensiDariFile($this->uploadBerkas);
             $this->ukuran_berkas   = $storage->getUkuranBerkas($this->uploadBerkas);
         }
     }
@@ -234,12 +240,26 @@ class UnduhanKelola extends Component
         $ukuran         = $this->ukuran_berkas;
 
         if ($this->uploadBerkas) {
-            // Hapus berkas lama jika update
-            if ($this->unduhanId && !empty($this->berkas_path)) {
+            // Upload lebih dulu; berkas lama baru dihapus setelah yang pasti tersimpan.
+            try {
+                $pathBaru = $storage->uploadBerkas($this->uploadBerkas, 'unduhan');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadBerkas', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadBerkas', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->berkas_path) && $this->berkas_path !== $pathBaru) {
                 $storage->hapusFile($this->berkas_path);
             }
-            $pathBerkas = $storage->uploadBerkas($this->uploadBerkas, 'unduhan');
-            $ekstensi   = $storage->getEkstensi($this->uploadBerkas);
+
+            $pathBerkas = $pathBaru;
+            $ekstensi   = strtoupper(pathinfo($pathBaru, PATHINFO_EXTENSION));
             $ukuran     = $storage->getUkuranBerkas($this->uploadBerkas);
         }
 

@@ -37,4 +37,34 @@ class Event extends ModelDasar
     {
         return $this->hasMany(EventJadwal::class, 'event_id');
     }
+
+    /**
+     * Kolom banner_url & logo_event_url hanya menyimpan PATH object di bucket (private),
+     * bukan URL. Mencetaknya langsung ke <img src> selalu berujung 404, jadi kedua accessor
+     * ini menandatangani URL saat halaman dirender. Nama accessor sengaja tidak sama dengan
+     * nama kolom: accessor yang menimpa kolom akan ikut terisi ke form edit dan tersimpan
+     * kembali sebagai URL bertanda tangan (data korup).
+     */
+    public function getBannerGambarUrlAttribute(): ?string
+    {
+        return $this->signGambar($this->banner_url ?? null);
+    }
+
+    public function getLogoEventGambarUrlAttribute(): ?string
+    {
+        return $this->signGambar($this->logo_event_url ?? null);
+    }
+
+    private function signGambar(?string $path): ?string
+    {
+        if (empty($path)) {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        return app(\App\Services\StorageService::class)->getTemporaryUrl($path);
+    }
 }

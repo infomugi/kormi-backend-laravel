@@ -62,10 +62,26 @@ class PengaturanKelola extends Component
             'tiktok' => 'nullable|string|max:200',
             'website_kormi_pusat' => 'nullable|string|max:200',
             'website_kormi_jabar' => 'nullable|string|max:200',
-            'uploadLogo' => 'nullable|image|mimes:jpg,jpeg,png,webp,svg|max:5120',
-            'uploadFavicon' => 'nullable|image|mimes:jpg,jpeg,png,webp,ico|max:2048',
+            // Rule "image" tidak mengenal ICO (getimagesize PHP hanya mengembalikan
+            // IMAGETYPE_ICO sementara validator image memetakan daftar jpg..webp+svg),
+            // sehingga favicon .ico selalu gagal dengan pesan Inggris. "file" + "mimes"
+            // membandingkan hasil tebak MIME dari isi berkas, dan StorageService tetap
+            // memvalidasi magic byte. SVG dan ICO didukung di jalur upload gambar.
+            'uploadLogo' => 'nullable|file|mimes:jpg,jpeg,png,webp,svg|max:5120',
+            'uploadFavicon' => 'nullable|file|mimes:jpg,jpeg,png,webp,ico,svg|max:2048',
         ];
     }
+
+    protected $messages = [
+        'uploadLogo.required' => 'Logo wajib diunggah.',
+        'uploadLogo.file' => 'Logo harus berupa berkas.',
+        'uploadLogo.mimes' => 'Format logo harus JPG, JPEG, PNG, WEBP, atau SVG.',
+        'uploadLogo.max' => 'Ukuran logo maksimal 5 MB.',
+        'uploadFavicon.required' => 'Favicon wajib diunggah.',
+        'uploadFavicon.file' => 'Favicon harus berupa berkas.',
+        'uploadFavicon.mimes' => 'Format favicon harus JPG, PNG, WEBP, ICO, atau SVG.',
+        'uploadFavicon.max' => 'Ukuran favicon maksimal 2 MB.',
+    ];
 
     public function mount(): void
     {
@@ -102,19 +118,50 @@ class PengaturanKelola extends Component
 
         $storage = app(StorageService::class);
 
+        // Nilai logo/favicon hanya diganti bila berkas baru BENAR-BENAR tersimpan, dan
+        // objek lama dihapus setelahnya. Dengan begitu upload yang ditolak (format salah,
+        // gangguan penyimpanan) tidak pernah menghilangkan brand yang sedang dipakai situs.
         if ($this->uploadLogo) {
-            if (!empty($this->logo_path)) {
+            try {
+                $pathLogo = $storage->uploadGambar($this->uploadLogo, 'pengaturan');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadLogo', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadLogo', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->logo_path) && $this->logo_path !== $pathLogo) {
                 $storage->hapusFile($this->logo_path);
             }
-            $this->logo_path = $storage->uploadGambar($this->uploadLogo, 'pengaturan');
+
+            $this->logo_path = $pathLogo;
             $this->uploadLogo = null;
         }
 
         if ($this->uploadFavicon) {
-            if (!empty($this->favicon_path)) {
+            try {
+                $pathFavicon = $storage->uploadGambar($this->uploadFavicon, 'pengaturan');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadFavicon', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadFavicon', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->favicon_path) && $this->favicon_path !== $pathFavicon) {
                 $storage->hapusFile($this->favicon_path);
             }
-            $this->favicon_path = $storage->uploadGambar($this->uploadFavicon, 'pengaturan');
+
+            $this->favicon_path = $pathFavicon;
             $this->uploadFavicon = null;
         }
 

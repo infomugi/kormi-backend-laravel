@@ -21,4 +21,24 @@ class EventCabang extends ModelDasar
     {
         return $this->belongsTo(Inorga::class, 'inorga_id');
     }
+
+    /**
+     * aturan_juknis_url berisi path berkas (mis. "event/juknis/uuid.pdf") di disk upload,
+     * sehingga link unduhan/preview harus ditandatangani setiap kali halaman dirender.
+     * Nama accessor != nama kolom supaya form edit tetap membaca path mentah.
+     */
+    public function getAturanJuknisTautanUrlAttribute(): ?string
+    {
+        $path = $this->aturan_juknis_url;
+
+        if (empty($path)) {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        return app(\App\Services\StorageService::class)->getTemporaryUrl($path);
+    }
 }

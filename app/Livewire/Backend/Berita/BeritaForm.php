@@ -60,9 +60,9 @@ class BeritaForm extends Component
         ];
 
         if (!$this->beritaId && empty($this->gambar_utama)) {
-            $rules['uploadGambar'] = 'required|image|mimes:jpg,jpeg,png,webp|max:5120';
+            $rules['uploadGambar'] = 'required|image|mimes:jpg,jpeg,png,webp|max:10240';
         } else {
-            $rules['uploadGambar'] = 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120';
+            $rules['uploadGambar'] = 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240';
         }
 
         return $rules;
@@ -80,7 +80,7 @@ class BeritaForm extends Component
         'uploadGambar.required' => 'Gambar utama / thumbnail wajib diunggah untuk berita baru.',
         'uploadGambar.image'    => 'File harus berupa file gambar.',
         'uploadGambar.mimes'    => 'Format gambar harus JPG, JPEG, PNG, atau WEBP.',
-        'uploadGambar.max'      => 'Ukuran gambar maksimal 5 MB.',
+        'uploadGambar.max'      => 'Ukuran gambar maksimal 10 MB.',
     ];
 
     public function mount(?string $id = null): void
@@ -277,10 +277,26 @@ class BeritaForm extends Component
 
         $pathGambar = $this->gambar_utama;
         if ($this->uploadGambar) {
-            if ($this->beritaId && !empty($this->gambar_utama)) {
+            // Upload lebih dulu; berkas lama baru dihapus setelah yang baru pasti tersimpan,
+            // supaya kegagalan upload tidak meninggalkan data dengan gambar yang hilang.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadGambar, 'berita');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadGambar', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadGambar', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->gambar_utama) && $this->gambar_utama !== $pathBaru) {
                 $storage->hapusFile($this->gambar_utama);
             }
-            $pathGambar = $storage->uploadGambar($this->uploadGambar, 'berita');
+
+            $pathGambar = $pathBaru;
         }
 
         $finalSlug = Str::slug($this->slug ?: $this->judul);

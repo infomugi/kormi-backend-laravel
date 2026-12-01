@@ -363,7 +363,7 @@
                     @foreach($eventList as $ev)
                         <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex gap-4 items-center">
                             <div class="w-28 h-20 rounded-xl overflow-hidden bg-slate-100 shrink-0">
-                                <img src="{{ $ev->banner_url ?? 'https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=800' }}" class="w-full h-full object-cover" alt="{{ $ev->judul_event }}" />
+                                <img src="{{ $ev->banner_gambar_url ?: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=800' }}" class="w-full h-full object-cover" alt="{{ $ev->judul_event }}" />
                             </div>
                             <div class="space-y-1 flex-1 text-left min-w-0">
                                 <span class="text-[9px] font-black px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-md uppercase tracking-wider">

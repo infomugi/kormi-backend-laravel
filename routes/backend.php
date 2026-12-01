@@ -162,13 +162,32 @@ Route::prefix('admin')->group(function () {
 
                 /** @var \App\Services\StorageService $storage */
                 $storage = app(\App\Services\StorageService::class);
-                $path = $storage->uploadGambar($request->file('foto'), 'berita/konten');
-                $url = $storage->getTemporaryUrl($path, 525600) ?? $path;
 
+                try {
+                    $path = $storage->uploadGambar($request->file('foto'), 'berita/konten');
+                } catch (\InvalidArgumentException $e) {
+                    // Ditolak validasi konten (format/polyglot) — pesan Indonesia, bukan 500.
+                    return response()->json([
+                        'success' => false,
+                        'message' => $e->getMessage(),
+                    ], 422);
+                } catch (\RuntimeException $e) {
+                    // Gangguan penyimpanan: gagal secara jelas, jangan kembalikan path semu.
+                    report($e);
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => $e->getMessage(),
+                    ], 502);
+                }
+
+                // Yang ditanam ke naskah hanya referensi path. Signed URL dicetak ulang oleh
+                // rute publik /berkas/{key} setiap halaman dibuka, jadi tidak ada URL bertanda
+                // tangan berumur 1 tahun yang tersimpan permanen di dalam isi_konten.
                 return response()->json([
                     'success' => true,
                     'path' => $path,
-                    'url' => $url,
+                    'url' => \App\Support\BerkasKonten::pathEmbed($path),
                 ]);
             })->name('admin.berita.upload-foto-konten');
             Route::get('/galeri', GaleriKelola::class)->name('admin.galeri');

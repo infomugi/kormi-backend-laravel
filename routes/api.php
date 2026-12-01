@@ -6,6 +6,7 @@ use App\Models\Kormi\Inorga;
 use App\Models\Kormi\Event;
 use App\Models\Kormi\Sapras;
 use App\Models\Core\PengaturanSitus;
+use App\Support\BerkasKonten;
 
 /*
 |--------------------------------------------------------------------------
@@ -39,7 +40,13 @@ Route::prefix('v1')->middleware('throttle:60,1')->group(function () {
 
         return response()->json([
             'sukses' => true,
-            'data' => $berita
+            'data' => $berita->through(function ($item) {
+                // Referensi /berkas/... dibuat absolut agar konsumen API (mis. mobile
+                // app) bisa memuat gambarnya; signed URL-nya tetap dicetak per permintaan.
+                $item->isi_konten = BerkasKonten::keAbsolute($item->isi_konten);
+
+                return $item;
+            }),
         ]);
     });
 
@@ -48,6 +55,8 @@ Route::prefix('v1')->middleware('throttle:60,1')->group(function () {
             ->where('slug', $slug)
             ->where('status_publikasi', 'published')
             ->firstOrFail();
+
+        $berita->isi_konten = BerkasKonten::keAbsolute($berita->isi_konten);
 
         return response()->json([
             'sukses' => true,

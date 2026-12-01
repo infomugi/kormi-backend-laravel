@@ -84,8 +84,19 @@
                 <span>Siap Unggah</span>
             </div>
         @elseif($savedPath)
-            @php $tmpUrl = app(\App\Services\StorageService::class)->getTemporaryUrl($savedPath) ?? $savedPath @endphp
-            <img src="{{ $tmpUrl }}" class="w-full h-full object-cover" alt="Gambar Tersimpan">
+            {{-- Hanya URL bertanda tangan yang boleh dicetak. Path mentah "folder/uuid.jpg"
+                 selalu berujung 404, dan getTemporaryUrl() mengembalikan null bila
+                 penyimpanan bermasalah — jadi tidak ada lagi `?? $savedPath`. --}}
+            @php $tmpUrl = app(\App\Services\StorageService::class)->getTemporaryUrl($savedPath) @endphp
+            @if($tmpUrl)
+                <img src="{{ $tmpUrl }}" class="w-full h-full object-cover" alt="Gambar Tersimpan">
+            @else
+                <div class="w-full h-full flex flex-col items-center justify-center gap-1.5 text-center px-4">
+                    <i data-lucide="file-question" class="w-6 h-6 text-slate-300"></i>
+                    <p class="text-[11px] font-bold text-slate-500">Berkas tersimpan tidak dapat ditampilkan</p>
+                    <p class="text-[10px] text-slate-400">Nama berkas: {{ basename($savedPath) }}</p>
+                </div>
+            @endif
             <div class="absolute inset-0 bg-slate-900/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-2xs">
                 <span class="px-3 py-1.5 rounded-xl bg-white/95 text-slate-900 text-xs font-black shadow-lg flex items-center gap-1.5">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-emerald-600"></i>

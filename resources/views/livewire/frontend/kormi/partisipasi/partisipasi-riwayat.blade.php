@@ -196,9 +196,9 @@
                     <div class="p-5 sm:p-6 hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div class="flex items-start gap-4">
                             <!-- Thumbnail / Icon -->
-                            @if($item->foto_kegiatan)
+                            @if(($fotoUrl = $item->foto_kegiatan ? app(\App\Services\StorageService::class)->getTemporaryUrl($item->foto_kegiatan) : null))
                                 <img 
-                                    src="{{ app(\App\Services\StorageService::class)->getTemporaryUrl($item->foto_kegiatan) ?? asset($item->foto_kegiatan) }}" 
+                                    src="{{ $fotoUrl }}" 
                                     alt="Foto" 
                                     class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover shrink-0 border border-slate-200/90 shadow-xs"
                                 >

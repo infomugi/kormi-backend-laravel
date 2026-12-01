@@ -3,10 +3,10 @@
     'savedPath' => null,
     'name' => 'uploadBerkas',
     'inputId' => 'fileDropzoneInput_' . rand(1000, 9999),
-    'accept' => '.pdf,.doc,.docx,.xls,.xlsx,.zip,.rar',
+    'accept' => '.pdf,.doc,.docx,.xls,.xlsx,.pptx,.zip',
     'maxSizeMB' => 10,
     'title' => 'Unggah Dokumen Berkas',
-    'subtitle' => 'PDF, DOCX, XLSX, ZIP (Maksimal 10MB)',
+    'subtitle' => 'PDF, DOC, DOCX, XLS, XLSX, PPTX, ZIP (Maksimal 10 MB)',
 ])
 
 <div 

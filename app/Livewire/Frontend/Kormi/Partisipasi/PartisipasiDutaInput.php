@@ -83,6 +83,10 @@ class PartisipasiDutaInput extends Component
         'jumlah_peserta.min' => 'Jumlah peserta untuk laporan Duta minimal 2 orang.',
         'foto_kegiatan.required' => 'Foto dokumentasi kegiatan wajib dilampirkan oleh Duta Olahraga.',
         'nama_tempat.required' => 'Nama lapangan / lokasi kegiatan wajib diisi.',
+        'foto_kegiatan.image' => 'Berkas foto kegiatan harus berupa gambar.',
+        'foto_kegiatan.max' => 'Ukuran foto kegiatan maksimal 10 MB.',
+        'foto_daftar_hadir.image' => 'Berkas daftar hadir harus berupa gambar.',
+        'foto_daftar_hadir.max' => 'Ukuran foto daftar hadir maksimal 10 MB.',
     ];
 
     public function setPeserta(int $jumlah): void
@@ -192,14 +196,35 @@ class PartisipasiDutaInput extends Component
         
         try {
             $pathKegiatan = $storage->uploadGambar($this->foto_kegiatan, 'partisipasi/duta/kegiatan');
-            
-            $pathAbsen = null;
-            if ($this->foto_daftar_hadir) {
-                $pathAbsen = $storage->uploadGambar($this->foto_daftar_hadir, 'partisipasi/duta/absensi');
-            }
         } catch (\InvalidArgumentException $e) {
             $this->addError('foto_kegiatan', $e->getMessage());
+
             return;
+        } catch (\RuntimeException $e) {
+            report($e);
+            $this->addError('foto_kegiatan', $e->getMessage());
+
+            return;
+        }
+
+        $pathAbsen = null;
+        if ($this->foto_daftar_hadir) {
+            try {
+                $pathAbsen = $storage->uploadGambar($this->foto_daftar_hadir, 'partisipasi/duta/absensi');
+            } catch (\InvalidArgumentException $e) {
+                $storage->hapusFile($pathKegiatan);
+                $this->addError('foto_daftar_hadir', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                // Foto kegiatan sudah masuk bucket — ikut dihapus agar tidak jadi file yatim
+                // ketika berkas absensi ditolak atau penyimpanan bermasalah.
+                report($e);
+                $storage->hapusFile($pathKegiatan);
+                $this->addError('foto_daftar_hadir', $e->getMessage());
+
+                return;
+            }
         }
 
         // Sanitasi teks anti XSS / Deface injection

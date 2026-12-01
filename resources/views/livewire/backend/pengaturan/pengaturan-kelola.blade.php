@@ -268,8 +268,9 @@
                                 :saved-path="$logo_path"
                                 name="uploadLogo"
                                 input-id="uploadLogoUtama"
+                                accept="image/png,image/webp,image/jpeg,image/svg+xml,.svg"
                                 empty-title="Unggah Logo Utama KORMI"
-                                empty-subtitle="Format PNG, SVG, WEBP — PNG/WEBP dikompres ≤ 1 MB, SVG apa adanya"
+                                empty-subtitle="Format PNG, SVG, WEBP — PNG/WEBP dikompres ≤ 1 MB, SVG apa adanya (skrip di dalamnya dibersihkan)"
                                 aspect-ratio="h-44 sm:h-52"
                             />
                         </x-form.card>
@@ -285,8 +286,9 @@
                                 :saved-path="$favicon_path"
                                 name="uploadFavicon"
                                 input-id="uploadFaviconBrowser"
+                                accept="image/png,image/jpeg,image/x-icon,image/vnd.microsoft.icon,.ico,.svg"
                                 empty-title="Unggah Favicon"
-                                empty-subtitle="Format PNG, ICO — PNG dikompres ≤ 1 MB, ICO apa adanya"
+                                empty-subtitle="Format ICO, PNG, SVG — PNG dikompres ≤ 1 MB, ICO/SVG disimpan apa adanya"
                                 aspect-ratio="h-44 sm:h-52"
                             />
                         </x-form.card>

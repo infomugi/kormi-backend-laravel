@@ -23,6 +23,7 @@ use App\Livewire\Frontend\Media\BeritaIndex;
 use App\Livewire\Frontend\Media\BeritaDetail;
 use App\Livewire\Frontend\Media\GaleriIndex;
 use App\Livewire\Frontend\Unduhan\UnduhanIndex;
+use App\Http\Controllers\BerkasController;
 
 /*
 |--------------------------------------------------------------------------
@@ -31,6 +32,18 @@ use App\Livewire\Frontend\Unduhan\UnduhanIndex;
 */
 
 Route::get('/', Beranda::class)->name('beranda');
+
+/*
+| Foto yang disematkan di dalam naskah berita.
+|--------------------------------------------------------------------------
+| isi_konten hanya menyimpan path object (contoh: /berkas/berita/konten/x.jpg).
+| Rute publik ini mencetak signed URL baru setiap halaman dibuka lalu me-redirect
+| ke object storage, sehingga tidak ada tanda tangan berumur setahun yang tertanam
+| di database. Batasan prefix & format dijaga App\Support\BerkasKonten.
+*/
+Route::get('/berkas/{key}', [BerkasController::class, 'tampilkan'])
+    ->where('key', '[^?#]{1,300}')
+    ->name('berkas');
 
 // Autentikasi publik (kloning tampilan /admin/masuk)
 Route::get('/login', Masuk::class)->name('login')->middleware('arahkan.mobile:mobile.login');

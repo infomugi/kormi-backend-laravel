@@ -545,11 +545,15 @@ window.kormiEditor = function(initialContent = '') {
 
                 const result = await response.json();
 
-                if (result.success && result.url) {
-                    const imgHtml = `\n<figure class="my-6 text-center">\n  <img src="${result.url}" alt="${caption}" class="w-full rounded-2xl shadow-md border border-slate-100 object-cover">\n  <figcaption class="text-xs text-slate-500 mt-2 italic">Foto: ${caption}</figcaption>\n</figure>\n`;
+                if (result.success && (result.url || result.path)) {
+                    // Yang ditanam ke naskah HANYA referensi path (/berkas/<key>), bukan signed URL.
+                    // Tanda tangan URL dicetak ulang lewat route tersebut setiap halaman dibuka.
+                    const srcGambar = result.url || `/berkas/${result.path}`;
+
+                    const imgHtml = `\n<figure class="my-6 text-center">\n  <img src="${srcGambar}" alt="${caption}" class="w-full rounded-2xl shadow-md border border-slate-100 object-cover">\n  <figcaption class="text-xs text-slate-500 mt-2 italic">Foto: ${caption}</figcaption>\n</figure>\n`;
                     
                     if (this.editorMode === 'md') {
-                        const mdImg = `\n![${caption}](${result.url})\n*Foto: ${caption}*\n\n`;
+                        const mdImg = `\n![${caption}](${srcGambar})\n*Foto: ${caption}*\n\n`;
                         this.insertFormat('', '', mdImg);
                     } else if (this.editorMode === 'visual') {
                         const visualEl = document.getElementById('visualEditorContainer');

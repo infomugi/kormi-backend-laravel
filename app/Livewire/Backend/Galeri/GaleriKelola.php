@@ -5,6 +5,7 @@ namespace App\Livewire\Backend\Galeri;
 use App\Models\Content\GaleriAlbum;
 use App\Models\Content\GaleriFoto;
 use App\Services\StorageService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -287,42 +288,124 @@ class GaleriKelola extends Component
     {
         $this->validate($this->rulesBulkFoto());
 
-        /** @var StorageService $storage */
-        $storage = app(StorageService::class);
         $album = GaleriAlbum::findOrFail($this->bulk_album_id);
 
-        $maxUrutan = (int) GaleriFoto::where('album_id', $this->bulk_album_id)->max('urutan');
-        $uploadedCount = 0;
+        $hasil = $this->unggahBulkFoto(
+            $this->uploadBulkFoto,
+            $this->bulk_album_id,
+            $this->bulk_judul_prefix,
+            $this->bulk_deskripsi
+        );
 
-        foreach ($this->uploadBulkFoto as $index => $file) {
-            $pathGambar = $storage->uploadGambar($file, 'galeri/foto');
-            
-            // Format judul: jika user memasukkan prefix judul, tambahkan nomor (contoh: Dokumentasi FORKAB 01)
-            // Jika kosong, gunakan nama file asli yang dibersihkan
-            if (!empty(trim($this->bulk_judul_prefix))) {
-                $judul = trim($this->bulk_judul_prefix) . ' ' . str_pad((string)($index + 1), 2, '0', STR_PAD_LEFT);
-            } else {
-                $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-                $judul = Str::headline(str_replace(['_', '-'], ' ', $originalName));
-            }
+        if ($hasil['berhasil'] === 0) {
+            // Tidak ada yang tersimpan: tetap di form agar pengguna bisa mengganti berkas.
+            $this->addError('uploadBulkFoto', 'Tidak ada foto yang berhasil diunggah. ' . implode(' ', $hasil['gagal']));
 
-            GaleriFoto::create([
-                'id'         => (string) Str::uuid(),
-                'album_id'   => $this->bulk_album_id,
-                'judul_foto' => $judul,
-                'gambar_url' => $pathGambar,
-                'deskripsi'  => $this->bulk_deskripsi,
-                'tipe_grid'  => 'normal',
-                'urutan'     => $maxUrutan + $index + 1,
-            ]);
-
-            $uploadedCount++;
+            return;
         }
 
         $this->setFilterAlbum($this->bulk_album_id);
         $this->tabAktif = 'foto';
-        session()->flash('pesan', "Berhasil mengunggah {$uploadedCount} foto ke album \"{$album->judul_album}\"!");
+        session()->flash('pesan', $this->pesanBulkFoto($hasil, $album->judul_album));
         $this->kembaliKeTabel();
+    }
+
+    /**
+     * Unggah banyak foto ke satu album tanpa meninggalkan data setengah jadi.
+     *
+     * Setiap berkas diunggah satu per satu: berkas yang ditolak StorageService dicatat
+     * pesannya dan dilewati (bukan 500). Sisa berkas yang sudah masuk bucket baru ditulis
+     * ke database dalam SATU transaksi, jadi row dan object selalu ada bersamaan. Bila
+     * transaksi gagal, seluruh object yang barusan ditulis dihapus lagi sehingga bucket
+     * tidak menampung file yatim.
+     *
+     * @param  array<int, \Livewire\Features\SupportFileUploads\TemporaryFile>  $files
+     * @return array{berhasil:int, total:int, gagal:string[]}
+     */
+    private function unggahBulkFoto(array $files, string $albumId, string $prefix = '', ?string $deskripsi = null): array
+    {
+        /** @var StorageService $storage */
+        $storage = app(StorageService::class);
+        $maxUrutan = (int) GaleriFoto::where('album_id', $albumId)->max('urutan');
+
+        $siap = [];
+        $pathBaru = [];
+        $gagal = [];
+
+        foreach ($files as $index => $file) {
+            $namaAsli = (string) pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+            $label = Str::limit($namaAsli !== '' ? $namaAsli : 'berkas ' . ($index + 1), 40, '');
+
+            try {
+                $pathGambar = $storage->uploadGambar($file, 'galeri/foto');
+            } catch (\InvalidArgumentException $e) {
+                $gagal[] = "{$label}: {$e->getMessage()}";
+
+                continue;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $gagal[] = "{$label}: {$e->getMessage()}";
+
+                continue;
+            }
+
+            $pathBaru[] = $pathGambar;
+            $siap[] = [
+                'path'   => $pathGambar,
+                // Format judul: jika user memasukkan prefix judul, tambahkan nomor
+                // (contoh: Dokumentasi FORKAB 01). Jika kosong, pakai nama file asli.
+                'judul'  => trim($prefix) !== ''
+                    ? trim($prefix) . ' ' . str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT)
+                    : Str::headline(str_replace(['_', '-'], ' ', $namaAsli)),
+                'urutan' => $maxUrutan + $index + 1,
+            ];
+        }
+
+        if ($siap === []) {
+            return ['berhasil' => 0, 'total' => count($files), 'gagal' => $gagal];
+        }
+
+        try {
+            DB::transaction(function () use ($siap, $albumId, $deskripsi) {
+                foreach ($siap as $foto) {
+                    GaleriFoto::create([
+                        'id'         => (string) Str::uuid(),
+                        'album_id'   => $albumId,
+                        'judul_foto' => $foto['judul'],
+                        'gambar_url' => $foto['path'],
+                        'deskripsi'  => $deskripsi,
+                        'tipe_grid'  => 'normal',
+                        'urutan'     => $foto['urutan'],
+                    ]);
+                }
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            foreach ($pathBaru as $path) {
+                $storage->hapusFile($path);
+            }
+
+            $gagal[] = 'Foto sudah terunggah tetapi gagal disimpan ke database, jadi semuanya dibatalkan. Silakan coba lagi.';
+
+            return ['berhasil' => 0, 'total' => count($files), 'gagal' => $gagal];
+        }
+
+        return ['berhasil' => count($siap), 'total' => count($siap) + count($gagal), 'gagal' => $gagal];
+    }
+
+    /**
+     * Pesan laporan hasil bulk upload: seluruh sukses diringkas, sebagian gagal disebut
+     * per berkas ("2 dari 5 berhasil, 3 ditolak: ...").
+     */
+    private function pesanBulkFoto(array $hasil, string $judulAlbum): string
+    {
+        if ($hasil['gagal'] === []) {
+            return "Berhasil mengunggah {$hasil['berhasil']} foto ke album \"{$judulAlbum}\"!";
+        }
+
+        return "{$hasil['berhasil']} dari {$hasil['total']} foto berhasil diunggah ke album \"{$judulAlbum}\", "
+            . count($hasil['gagal']) . " ditolak: " . implode('; ', $hasil['gagal']);
     }
 
     public function resetBulkFoto(): void
@@ -403,10 +486,26 @@ class GaleriKelola extends Component
 
         $pathGambar = $this->gambar_url;
         if ($this->uploadFoto) {
-            if ($this->editFotoId && !empty($this->gambar_url)) {
+            // Unggah lebih dulu; berkas lama baru dihapus setelah yang baru pasti
+            // tersimpan, supaya unggahan yang ditolak tidak menghapus berkas aktif.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadFoto, 'galeri/foto');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadFoto', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadFoto', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->gambar_url) && $this->gambar_url !== $pathBaru) {
                 $storage->hapusFile($this->gambar_url);
             }
-            $pathGambar = $storage->uploadGambar($this->uploadFoto, 'galeri/foto');
+
+            $pathGambar = $pathBaru;
         }
 
         if ($this->editFotoId) {
@@ -498,10 +597,26 @@ class GaleriKelola extends Component
 
         $pathSampul = $this->gambar_sampul;
         if ($this->uploadSampul) {
-            if ($this->editAlbumId && !empty($this->gambar_sampul)) {
+            // Unggah lebih dulu; berkas lama baru dihapus setelah yang baru pasti
+            // tersimpan, supaya unggahan yang ditolak tidak menghapus berkas aktif.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadSampul, 'galeri/album');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadSampul', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadSampul', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->gambar_sampul) && $this->gambar_sampul !== $pathBaru) {
                 $storage->hapusFile($this->gambar_sampul);
             }
-            $pathSampul = $storage->uploadGambar($this->uploadSampul, 'galeri/album');
+
+            $pathSampul = $pathBaru;
         }
 
         $slug = Str::slug($this->judul_album);
@@ -536,25 +651,15 @@ class GaleriKelola extends Component
 
         // Jika ada foto tambahan yang diunggah secara bulk di dalam form album
         if (!empty($this->uploadAlbumBulkFoto)) {
-            $maxUrutan = (int) GaleriFoto::where('album_id', $albumId)->max('urutan');
-            $bulkCount = 0;
-            foreach ($this->uploadAlbumBulkFoto as $idx => $photoFile) {
-                $fotoPath = $storage->uploadGambar($photoFile, 'galeri/foto');
-                $photoName = pathinfo($photoFile->getClientOriginalName(), PATHINFO_FILENAME);
-                $cleanJudul = Str::headline(str_replace(['_', '-'], ' ', $photoName));
+            $hasilFoto = $this->unggahBulkFoto($this->uploadAlbumBulkFoto, $albumId, '', $this->deskripsi_album);
 
-                GaleriFoto::create([
-                    'id'         => (string) Str::uuid(),
-                    'album_id'   => $albumId,
-                    'judul_foto' => $cleanJudul,
-                    'gambar_url' => $fotoPath,
-                    'deskripsi'  => $this->deskripsi_album,
-                    'tipe_grid'  => 'normal',
-                    'urutan'     => $maxUrutan + $idx + 1,
-                ]);
-                $bulkCount++;
+            if ($hasilFoto['berhasil'] > 0) {
+                session()->flash('pesan', 'Album tersimpan & ' . $this->pesanBulkFoto($hasilFoto, $album->judul_album));
+            } else {
+                // Album-nya sudah pasti tersimpan; hanya fotonya yang ditolak, jadi
+                // dilaporkan apa adanya (bukan dihitung sukses).
+                session()->flash('pesan', 'Album "' . $album->judul_album . '" tersimpan, tetapi tidak ada foto yang berhasil diunggah. ' . implode(' ', $hasilFoto['gagal']));
             }
-            session()->flash('pesan', "Album tersimpan & {$bulkCount} foto berhasil diunggah ke dalam album!");
         }
 
         $this->setFilterAlbum($albumId);

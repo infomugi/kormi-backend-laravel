@@ -505,10 +505,26 @@ class DutaKelola extends Component
 
         $pathFoto = $this->foto_url;
         if ($this->uploadFotoDuta) {
-            if ($this->dutaId && !empty($this->foto_url)) {
+            // Unggah lebih dulu; berkas lama baru dihapus setelah yang baru pasti
+            // tersimpan, supaya unggahan yang ditolak tidak menghapus berkas aktif.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadFotoDuta, 'duta');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadFotoDuta', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadFotoDuta', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->foto_url) && $this->foto_url !== $pathBaru) {
                 $storage->hapusFile($this->foto_url);
             }
-            $pathFoto = $storage->uploadGambar($this->uploadFotoDuta, 'duta');
+
+            $pathFoto = $pathBaru;
         }
 
         $data = [

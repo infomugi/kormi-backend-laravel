@@ -590,8 +590,7 @@
                             <div class="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
                                 @if($uploadGambar)
                                     <img src="{{ $uploadGambar->temporaryUrl() }}" class="w-full h-44 sm:h-64 object-cover" alt="Pratinjau Foto">
-                                @elseif($gambar_utama)
-                                    @php $prevUrl = app(\App\Services\StorageService::class)->getTemporaryUrl($gambar_utama) ?? $gambar_utama @endphp
+                                @elseif(($prevUrl = app(\App\Services\StorageService::class)->getTemporaryUrl($gambar_utama)))
                                     <img src="{{ $prevUrl }}" class="w-full h-44 sm:h-64 object-cover" alt="Foto Berita">
                                 @else
                                     <div class="h-32 bg-slate-100 flex flex-col items-center justify-center text-slate-400 gap-1">

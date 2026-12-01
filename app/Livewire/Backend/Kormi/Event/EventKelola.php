@@ -313,29 +313,69 @@ class EventKelola extends Component
             'lokasi_utama'      => 'required|string|max:255',
             'tanggal_mulai'     => 'required|date',
             'tanggal_selesai'   => 'required|date|after_or_equal:tanggal_mulai',
-            'uploadBanner'      => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            'uploadLogo'        => 'nullable|image|mimes:jpg,jpeg,png,webp|max:3072',
+            // Batas ukuran mengikuti kebijakan README: banner/foto 10 MB, logo & avatar 5 MB,
+            // dokumen 50 MB. Browser sudah menurunkan foto ke <= 1 MB, jadi angka ini adalah
+            // plafon keamanan untuk berkas yang dilewatkan dari kompresi (SVG/GIF/ICO/HEIC).
+            'uploadBanner'      => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
+            'uploadLogo'        => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
         ];
 
-        $this->validate($rules);
+        $this->validate($rules, [
+            'uploadBanner.image' => 'Berkas banner harus berupa gambar.',
+            'uploadBanner.mimes' => 'Format banner harus jpg, jpeg, png, atau webp.',
+            'uploadBanner.max'   => 'Ukuran banner maksimal 10 MB.',
+            'uploadLogo.image'   => 'Berkas logo harus berupa gambar.',
+            'uploadLogo.mimes'   => 'Format logo harus jpg, jpeg, png, atau webp.',
+            'uploadLogo.max'     => 'Ukuran logo maksimal 5 MB.',
+        ]);
 
         /** @var StorageService $storage */
         $storage = app(StorageService::class);
 
         $pathBanner = $this->banner_url;
         if ($this->uploadBanner) {
-            if ($this->editEventId && !empty($this->banner_url)) {
+            // Upload dulu; objek lama baru dihapus setelah berkas baru pasti tersimpan,
+            // supaya kegagalan upload tidak meninggalkan baris DB menunjuk key yang hilang.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadBanner, 'event/banner');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadBanner', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadBanner', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->banner_url) && $this->banner_url !== $pathBaru) {
                 $storage->hapusFile($this->banner_url);
             }
-            $pathBanner = $storage->uploadGambar($this->uploadBanner, 'event/banner');
+
+            $pathBanner = $pathBaru;
         }
 
         $pathLogo = $this->logo_event_url;
         if ($this->uploadLogo) {
-            if ($this->editEventId && !empty($this->logo_event_url)) {
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadLogo, 'event/logo');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadLogo', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadLogo', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->logo_event_url) && $this->logo_event_url !== $pathBaru) {
                 $storage->hapusFile($this->logo_event_url);
             }
-            $pathLogo = $storage->uploadGambar($this->uploadLogo, 'event/logo');
+
+            $pathLogo = $pathBaru;
         }
 
         $data = [
@@ -429,16 +469,38 @@ class EventKelola extends Component
         $this->validate([
             'cabang_nama' => 'required|min:3|max:150',
             'cabang_inorga_id' => 'nullable|exists:kormi_inorga,id',
-            'uploadJuknis' => 'nullable|mimes:pdf,doc,docx|max:10240',
+            // Dokumen juknis memakai plafon berkas yang sama dengan Pusat Unduhan (50 MB).
+            'uploadJuknis' => 'nullable|file|mimes:pdf,doc,docx|max:51200',
+        ], [
+            'uploadJuknis.file'  => 'Berkas juknis harus berupa file.',
+            'uploadJuknis.mimes' => 'Format juknis harus pdf, doc, atau docx.',
+            'uploadJuknis.max'   => 'Ukuran juknis maksimal 50 MB.',
         ]);
 
         $pathJuknis = $this->cabang_juknis_url;
         if ($this->uploadJuknis) {
             $storage = app(StorageService::class);
-            if ($this->editCabangId && !empty($this->cabang_juknis_url)) {
+
+            // Method yang benar adalah uploadBerkas(); panggilan uploadDokumen() tidak
+            // pernah ada di StorageService sehingga upload JUKNIS selalu berujung 500.
+            try {
+                $pathBaru = $storage->uploadBerkas($this->uploadJuknis, 'event/juknis');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadJuknis', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadJuknis', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->cabang_juknis_url) && $this->cabang_juknis_url !== $pathBaru) {
                 $storage->hapusFile($this->cabang_juknis_url);
             }
-            $pathJuknis = $storage->uploadDokumen($this->uploadJuknis, 'event/juknis');
+
+            $pathJuknis = $pathBaru;
         }
 
         $data = [

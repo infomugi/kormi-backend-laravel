@@ -189,6 +189,8 @@ class PartisipasiInput extends Component
         'durasi_menit.min' => 'Durasi minimal adalah 10 menit.',
         'kecamatan_id.required' => 'Kecamatan lokasi olahraga wajib dipilih.',
         'nama_tempat.required' => 'Nama lokasi / tempat olahraga wajib diisi.',
+        'foto_kegiatan.image' => 'Berkas foto harus berupa gambar.',
+        'foto_kegiatan.max' => 'Ukuran foto maksimal 10 MB.',
     ];
 
     public function updatedKecamatanId(): void
@@ -213,6 +215,13 @@ class PartisipasiInput extends Component
                 $pathFoto = $storage->uploadGambar($this->foto_kegiatan, 'partisipasi/mandiri');
             } catch (\InvalidArgumentException $e) {
                 $this->addError('foto_kegiatan', $e->getMessage());
+                return;
+            } catch (\RuntimeException $e) {
+                // Gangguan penyimpanan: ubah jadi pesan form, bukan halaman 500 yang
+                // membuat seluruh isian partisipasi hilang.
+                report($e);
+                $this->addError('foto_kegiatan', $e->getMessage());
+
                 return;
             }
         }

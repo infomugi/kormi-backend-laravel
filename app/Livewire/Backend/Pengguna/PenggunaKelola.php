@@ -88,6 +88,8 @@ class PenggunaKelola extends Component
         'kata_sandi.required' => 'Kata sandi wajib diisi untuk pengguna baru.',
         'kata_sandi.min' => 'Kata sandi minimal berisi :min karakter.',
         'nomor_telepon.min' => 'Nomor telepon minimal 8 digit.',
+        'uploadFotoProfil.image' => 'Berkas foto harus berupa gambar.',
+        'uploadFotoProfil.max' => 'Ukuran foto profil maksimal 5 MB.',
     ];
 
     public function updatedCari(): void
@@ -253,10 +255,26 @@ class PenggunaKelola extends Component
         // Upload foto profil baru jika ada
         $pathFoto = $this->foto_profil ?: null;
         if ($this->uploadFotoProfil) {
-            if ($this->penggunaId && !empty($this->foto_profil)) {
+            // Unggah lebih dulu; foto lama baru dihapus setelah yang baru pasti tersimpan,
+            // supaya unggahan yang ditolak tidak menghapus foto profil yang masih dipakai.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadFotoProfil, 'pengguna/profil');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadFotoProfil', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadFotoProfil', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->foto_profil) && $this->foto_profil !== $pathBaru) {
                 $storage->hapusFile($this->foto_profil);
             }
-            $pathFoto = $storage->uploadGambar($this->uploadFotoProfil, 'pengguna/profil');
+
+            $pathFoto = $pathBaru;
         }
 
         $data = [

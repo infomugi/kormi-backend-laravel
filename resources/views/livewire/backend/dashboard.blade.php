@@ -617,7 +617,7 @@
                 <div class="grid grid-cols-2 gap-1.5 mt-2">
                     @forelse($galeriTerbaru as $foto)
                         <div class="relative h-16 rounded-xl overflow-hidden group bg-slate-100">
-                            <img src="{{ $foto->gambar_url }}" alt="{{ $foto->judul_foto }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform">
+                            <img src="{{ $foto->foto_url }}" alt="{{ $foto->judul_foto }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform">
                             <div class="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent flex items-end p-1">
                                 <span class="text-[8px] font-bold text-white truncate">{{ $foto->judul_foto }}</span>
                             </div>

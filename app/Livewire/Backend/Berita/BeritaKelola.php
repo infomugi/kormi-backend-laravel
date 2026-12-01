@@ -110,9 +110,9 @@ class BeritaKelola extends Component
         ];
 
         if (!$this->beritaId && empty($this->gambar_utama)) {
-            $rules['uploadGambar'] = 'required|image|mimes:jpg,jpeg,png,webp|max:5120';
+            $rules['uploadGambar'] = 'required|image|mimes:jpg,jpeg,png,webp|max:10240';
         } else {
-            $rules['uploadGambar'] = 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120';
+            $rules['uploadGambar'] = 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240';
         }
 
         return $rules;
@@ -130,7 +130,7 @@ class BeritaKelola extends Component
         'uploadGambar.required' => 'Gambar utama / thumbnail wajib diunggah untuk berita baru.',
         'uploadGambar.image'    => 'File harus berupa file gambar.',
         'uploadGambar.mimes'    => 'Format gambar harus JPG, JPEG, PNG, atau WEBP.',
-        'uploadGambar.max'      => 'Ukuran gambar maksimal 5 MB.',
+        'uploadGambar.max'      => 'Ukuran gambar maksimal 10 MB.',
     ];
 
     public function mount(): void
@@ -346,11 +346,27 @@ class BeritaKelola extends Component
         // Upload gambar baru ke MinIO jika ada
         $pathGambar = $this->gambar_utama;
         if ($this->uploadGambar) {
-            // Hapus gambar lama jika ada dan bukan URL eksternal
-            if ($this->beritaId && !empty($this->gambar_utama)) {
+            // Unggah lebih dulu; gambar lama baru dihapus setelah yang baru pasti
+            // tersimpan, supaya unggahan yang ditolak tidak menghapus berkas aktif.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadGambar, 'berita');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadGambar', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadGambar', $e->getMessage());
+
+                return;
+            }
+
+            // Gambar lama dihapus hanya bila bukan URL eksternal dan path-nya benar-benar berubah.
+            if (!empty($this->gambar_utama) && $this->gambar_utama !== $pathBaru) {
                 $storage->hapusFile($this->gambar_utama);
             }
-            $pathGambar = $storage->uploadGambar($this->uploadGambar, 'berita');
+
+            $pathGambar = $pathBaru;
         }
 
         // Generate slug unik jika duplikat

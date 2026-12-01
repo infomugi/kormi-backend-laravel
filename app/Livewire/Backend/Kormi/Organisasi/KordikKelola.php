@@ -343,10 +343,26 @@ class KordikKelola extends Component
         $storage = app(StorageService::class);
         $pathFoto = $this->foto_ketua_url;
         if ($this->uploadFoto) {
-            if ($this->editId && !empty($this->foto_ketua_url)) {
+            // Unggah lebih dulu; berkas lama baru dihapus setelah yang baru pasti
+            // tersimpan, supaya unggahan yang ditolak tidak menghapus berkas aktif.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadFoto, 'kordik');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadFoto', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadFoto', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->foto_ketua_url) && $this->foto_ketua_url !== $pathBaru) {
                 $storage->hapusFile($this->foto_ketua_url);
             }
-            $pathFoto = $storage->uploadGambar($this->uploadFoto, 'kordik');
+
+            $pathFoto = $pathBaru;
         }
 
         $data = [

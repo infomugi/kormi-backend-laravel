@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? 'KORMI CMS - Kabupaten Bandung' }}</title>
-    <link rel="icon" type="image/x-icon" href="{{ asset('assets/image/favicon.ico') }}">
+    <link rel="icon" href="{{ \App\Models\Core\PengaturanSitus::tautanFavicon() ?? asset('assets/image/logo-kormi.png') }}">
 
     <!-- Google Fonts Plus Jakarta Sans -->
     <link rel="preconnect" href="https://fonts.googleapis.com">

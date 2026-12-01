@@ -316,7 +316,7 @@
                                             <div class="flex items-center gap-3.5 max-w-lg">
                                                 <div class="relative shrink-0 group">
                                                     <img 
-                                                        src="{{ $foto->gambar_url ?: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=300' }}" 
+                                                        src="{{ $foto->foto_url ?: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=300' }}" 
                                                         class="w-16 h-12 rounded-xl object-cover border border-slate-200/80 shadow-2xs group-hover:scale-105 transition-transform" 
                                                         alt="{{ $foto->judul_foto }}"
                                                         onerror="this.src='https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=300'"
@@ -408,7 +408,7 @@
                                 <!-- Image Container -->
                                 <div class="relative h-48 bg-slate-100 overflow-hidden">
                                     <img 
-                                        src="{{ $foto->gambar_url ?: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=400' }}" 
+                                        src="{{ $foto->foto_url ?: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=400' }}" 
                                         class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
                                         alt="{{ $foto->judul_foto }}"
                                         onerror="this.src='https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=400'"

@@ -17,6 +17,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Upload Disk
+    |--------------------------------------------------------------------------
+    |
+    | Disk khusus untuk menyimpan hasil upload aplikasi (gambar & dokumen).
+    | Dipakai oleh App\Services\StorageService sebagai satu gerbang penyimpanan
+    | bagi semua menu. Bawaannya "minio" agar lingkungan yang belum mengenal
+    | variabel ini berperilaku persis seperti sebelumnya. Isi STORAGE_UPLOAD_DISK
+    | dengan "s3" untuk AWS S3 / Cloudflare R2, atau "local" saat menguji tanpa
+    | bucket. Catatan: staging file Livewire tetap memakai disk "local"
+    | (config/livewire.php) dan tidak mengikuti nilai ini.
+    |
+    */
+
+    'upload' => env('STORAGE_UPLOAD_DISK', 'minio'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------
     |
@@ -62,12 +79,17 @@ return [
 
         'minio' => [
             'driver' => 's3',
-            'key' => env('MINIO_KEY', 'minioadmin'),
-            'secret' => env('MINIO_SECRET', 'minioadmin'),
-            'region' => env('MINIO_REGION', 'us-east-1'),
-            'bucket' => env('MINIO_BUCKET', 'kormi'),
+            // Sengaja TANPA nilai bawaan (dulu 'minioadmin'/'kormi'/'http://localhost:9000'):
+            // default senyap membuat lingkungan produksi diam-diam menunjuk ke MinIO lokal,
+            // lalu gagal dengan 500 yang membingungkan. StorageService::pastikanDiskSiapTulis()
+            // sekarang menolak lebih awal dengan pesan Indonesia yang menyebut butir .env
+            // yang kosong, dan .env.example menyediakan placeholder kosong untuk diisi.
+            'key' => env('MINIO_KEY'),
+            'secret' => env('MINIO_SECRET'),
+            'region' => env('MINIO_REGION'),
+            'bucket' => env('MINIO_BUCKET'),
             'url' => env('MINIO_URL'),
-            'endpoint' => env('MINIO_ENDPOINT', 'http://localhost:9000'),
+            'endpoint' => env('MINIO_ENDPOINT'),
             'use_path_style_endpoint' => true,
             'throw' => true,
             'report' => false,

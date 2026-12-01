@@ -145,10 +145,26 @@ class SdiKelola extends Component
 
         $pathBanner = $this->banner_url;
         if ($this->uploadBanner) {
-            if ($this->editProgramId && !empty($this->banner_url)) {
+            // Unggah lebih dulu; berkas lama baru dihapus setelah yang baru pasti
+            // tersimpan, supaya unggahan yang ditolak tidak menghapus berkas aktif.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadBanner, 'sdi');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadBanner', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadBanner', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->banner_url) && $this->banner_url !== $pathBaru) {
                 $storage->hapusFile($this->banner_url);
             }
-            $pathBanner = $storage->uploadGambar($this->uploadBanner, 'sdi');
+
+            $pathBanner = $pathBaru;
         }
 
         $slug = Str::slug($this->judul_program);

@@ -298,6 +298,13 @@
                                         <span class="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider {{ strtoupper($u->ekstensi_berkas) === 'PDF' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-blue-50 text-blue-700 border border-blue-200' }}">
                                             {{ $u->ekstensi_berkas }}
                                         </span>
+                                        @if($u->berkas_url)
+                                            <a href="{{ $u->berkas_url }}" target="_blank" rel="noopener"
+                                               title="Buka atau simpan berkas asli"
+                                               class="ml-1.5 inline-flex items-center justify-center w-6 h-6 rounded-lg border border-slate-200 text-slate-500 hover:text-emerald-600 hover:border-emerald-300 align-middle transition-colors">
+                                                <i data-lucide="external-link" class="w-3 h-3"></i>
+                                            </a>
+                                        @endif
                                     </x-table.td>
 
                                     <!-- File Size -->
@@ -548,7 +555,7 @@
                         <!-- Upload Card -->
                         <x-form.card 
                             title="Lampiran Berkas File" 
-                            subtitle="Format PDF, DOCX, XLSX, atau ZIP (Maksimal 50MB)"
+                            subtitle="Format PDF, DOC, DOCX, XLS, XLSX, PPTX, atau ZIP (Maksimal 50 MB)"
                             icon="upload-cloud"
                             size="default"
                         >
@@ -557,9 +564,9 @@
                                 :savedPath="$berkas_path" 
                                 name="uploadBerkas"
                                 inputId="uploadBerkasDokumen"
-                                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar"
+                                accept=".pdf,.doc,.docx,.xls,.xlsx,.pptx,.zip"
                                 title="Klik atau seret berkas dokumen ke sini"
-                                subtitle="PDF, DOCX, XLSX, ZIP (Maks. 50MB)"
+                                subtitle="PDF, DOC, DOCX, XLS, XLSX, PPTX, ZIP (Maks. 50 MB) — rar tidak didukung"
                             />
                         </x-form.card>
                     </div>

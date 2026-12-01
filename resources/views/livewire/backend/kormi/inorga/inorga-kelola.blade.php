@@ -288,9 +288,9 @@
                                     <!-- Singkatan & Logo (With Inline Edit Singkatan) -->
                                     <x-table.td>
                                         <div class="flex items-center gap-3">
-                                            @if($ino->logo_url)
+                                            @if($ino->logo_gambar_url)
                                                 <img 
-                                                    src="{{ $ino->logo_url }}" 
+                                                    src="{{ $ino->logo_gambar_url }}" 
                                                     alt="{{ $ino->singkatan }}" 
                                                     class="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0 shadow-2xs cursor-pointer"
                                                     wire:click="bukaPratinjau('{{ $ino->id }}')"
@@ -576,9 +576,9 @@
                                 </div>
 
                                 <div class="flex items-start gap-3.5 cursor-pointer" wire:click="bukaPratinjau('{{ $ino->id }}')">
-                                    @if($ino->logo_url)
+                                    @if($ino->logo_gambar_url)
                                         <img 
-                                            src="{{ $ino->logo_url }}" 
+                                            src="{{ $ino->logo_gambar_url }}" 
                                             alt="{{ $ino->singkatan }}" 
                                             class="w-12 h-12 rounded-2xl object-contain bg-white border border-slate-200 p-1 shrink-0 shadow-2xs group-hover:scale-105 transition-transform"
                                         >
@@ -849,11 +849,12 @@
                         >
                             <x-form.image-upload 
                                 :upload="$uploadLogo" 
-                                :savedImage="$logo_url" 
+                                :saved-path="$logo_url" 
                                 name="uploadLogo"
-                                inputId="uploadLogoInorga"
-                                title="Klik atau seret logo ke sini"
-                                subtitle="PNG, JPG, WEBP, SVG — PNG/WEBP dikompres ≤ 1 MB, SVG apa adanya"
+                                input-id="uploadLogoInorga"
+                                accept="image/jpeg,image/png,image/webp,image/svg+xml,.svg"
+                                empty-title="Klik atau seret logo ke sini"
+                                empty-subtitle="PNG, JPG, WEBP, SVG — PNG/WEBP dikompres ≤ 1 MB, SVG apa adanya"
                                 aspectRatio="h-44 sm:h-52"
                             />
                         </x-form.card>
@@ -954,8 +955,8 @@
                 <div class="p-6 overflow-y-auto space-y-6">
                     <div class="flex flex-col sm:flex-row items-center gap-5">
                         <div class="w-24 h-24 rounded-2xl overflow-hidden bg-white shrink-0 border border-slate-200 p-2 shadow-xs flex items-center justify-center">
-                            @if($pratinjauInorga->logo_url)
-                                <img src="{{ $pratinjauInorga->logo_url }}" class="w-full h-full object-contain" alt="{{ $pratinjauInorga->singkatan }}">
+                            @if($pratinjauInorga->logo_gambar_url)
+                                <img src="{{ $pratinjauInorga->logo_gambar_url }}" class="w-full h-full object-contain" alt="{{ $pratinjauInorga->singkatan }}">
                             @else
                                 <div class="w-full h-full bg-amber-50 text-amber-800 font-black text-2xl flex items-center justify-center rounded-xl">
                                     {{ substr($pratinjauInorga->singkatan, 0, 2) }}

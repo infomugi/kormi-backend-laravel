@@ -244,9 +244,9 @@
 
                 <div class="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
                     <!-- Foto Kegiatan jika ada -->
-                    @if($aktivitasTerpilih->foto_kegiatan)
+                    @if(($fotoUrl = $aktivitasTerpilih->foto_kegiatan ? app(\App\Services\StorageService::class)->getTemporaryUrl($aktivitasTerpilih->foto_kegiatan) : null))
                         <div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
-                            <img src="{{ app(\App\Services\StorageService::class)->getTemporaryUrl($aktivitasTerpilih->foto_kegiatan) ?? asset($aktivitasTerpilih->foto_kegiatan) }}" alt="Foto Kegiatan" class="w-full h-64 object-cover">
+                            <img src="{{ $fotoUrl }}" alt="Foto Kegiatan" class="w-full h-64 object-cover">
                         </div>
                     @endif
 

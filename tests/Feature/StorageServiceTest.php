@@ -83,4 +83,53 @@ class StorageServiceTest extends TestCase
 
         $this->assertEmpty(Storage::disk('minio')->allFiles());
     }
+
+    /** Disk upload bisa diarahkan lewat config('filesystems.upload') / env STORAGE_UPLOAD_DISK. */
+    public function test_disk_upload_bisa_diarahkan_lewat_config(): void
+    {
+        config(['filesystems.upload' => 'local']);
+        $lokal = Storage::fake('local');
+
+        $file = UploadedFile::fake()->image('foto.jpg', 20, 20);
+
+        $path = app(StorageService::class)->uploadGambar($file, 'qa/override-disk');
+
+        $lokal->assertExists($path);
+        Storage::disk('minio')->assertMissing($path);
+    }
+
+    /** Konfigurasi S3 yang kosong harus menghentikan upload, bukan menulis secara senyap. */
+    public function test_upload_ditolak_saat_konfigurasi_s3_belum_lengkap(): void
+    {
+        config(['filesystems.disks.minio.bucket' => '', 'filesystems.disks.minio.key' => null]);
+
+        $file = UploadedFile::fake()->image('foto.jpg', 20, 20);
+
+        try {
+            app(StorageService::class)->uploadGambar($file, 'qa/konfig-kosong');
+            $this->fail('Upload dengan konfigurasi S3 kosong seharusnya ditolak.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Konfigurasi penyimpanan belum lengkap', $e->getMessage());
+            $this->assertStringContainsString('key, bucket', $e->getMessage());
+        }
+
+        $this->assertEmpty(Storage::disk('minio')->allFiles());
+    }
+
+    /** Nama disk yang tidak ada di konfigurasi tidak boleh lolos diam-diam. */
+    public function test_upload_ditolak_saat_disk_tidak_terdaftar(): void
+    {
+        config(['filesystems.upload' => 'disk-tiada']);
+
+        $file = UploadedFile::fake()->image('foto.jpg', 20, 20);
+
+        try {
+            app(StorageService::class)->uploadGambar($file, 'qa/disk-tiada');
+            $this->fail('Upload ke disk yang tidak terdaftar seharusnya ditolak.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('tidak ditemukan', $e->getMessage());
+        }
+
+        $this->assertEmpty(Storage::disk('minio')->allFiles());
+    }
 }

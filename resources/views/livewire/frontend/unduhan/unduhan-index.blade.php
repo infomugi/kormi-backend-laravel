@@ -96,14 +96,16 @@
                             'PDF' => 'bg-rose-50 text-rose-700 border-rose-200',
                             'DOC', 'DOCX' => 'bg-blue-50 text-blue-700 border-blue-200',
                             'XLS', 'XLSX' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                            'ZIP', 'RAR' => 'bg-amber-50 text-amber-700 border-amber-200',
+                            'PPT', 'PPTX' => 'bg-orange-50 text-orange-700 border-orange-200',
+                            'ZIP' => 'bg-amber-50 text-amber-700 border-amber-200',
                             default => 'bg-purple-50 text-purple-700 border-purple-200',
                         };
                         $iconName = match($ext) {
                             'PDF' => 'file-text',
                             'DOC', 'DOCX' => 'file-edit',
                             'XLS', 'XLSX' => 'file-spreadsheet',
-                            'ZIP', 'RAR' => 'archive',
+                            'PPT', 'PPTX' => 'presentation',
+                            'ZIP' => 'archive',
                             default => 'file',
                         };
                     @endphp
@@ -186,5 +188,15 @@
             @endif
         </div>
     </section>
+
+    {{-- Notifikasi bila berkas tidak bisa diunduh (tidak ada lagi redirect senyap) --}}
+    <div x-data="{ tampil: {{ $pesanUnduhan !== '' ? 'true' : 'false' }}, pesan: @js($pesanUnduhan) }"
+         x-on:unduh-berkas-gagal.window="pesan = $event.detail.pesan; tampil = true; setTimeout(() => tampil = false, 7000)"
+         x-show="tampil"
+         x-transition.opacity.duration.300ms
+         class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)] rounded-2xl bg-slate-900 text-white text-xs font-semibold px-4 py-3 shadow-xl border border-white/10"
+         role="alert">
+        <span x-text="pesan">{{ $pesanUnduhan }}</span>
+    </div>
 </div>
 

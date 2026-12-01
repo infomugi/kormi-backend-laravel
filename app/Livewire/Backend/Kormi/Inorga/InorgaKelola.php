@@ -361,10 +361,26 @@ class InorgaKelola extends Component
 
         $pathLogo = $this->logo_url;
         if ($this->uploadLogo) {
-            if ($this->inorgaId && !empty($this->logo_url)) {
+            // SVG kini didukung StorageService (disanitasi), jadi rule "svg" di atas
+            // benar-benar dapat dipakai. Unggah dulu, hapus logo lama setelah sukses.
+            try {
+                $pathBaru = $storage->uploadGambar($this->uploadLogo, 'inorga/logo');
+            } catch (\InvalidArgumentException $e) {
+                $this->addError('uploadLogo', $e->getMessage());
+
+                return;
+            } catch (\RuntimeException $e) {
+                report($e);
+                $this->addError('uploadLogo', $e->getMessage());
+
+                return;
+            }
+
+            if (!empty($this->logo_url) && $this->logo_url !== $pathBaru) {
                 $storage->hapusFile($this->logo_url);
             }
-            $pathLogo = $storage->uploadGambar($this->uploadLogo, 'inorga/logo');
+
+            $pathLogo = $pathBaru;
         }
 
         $data = [
