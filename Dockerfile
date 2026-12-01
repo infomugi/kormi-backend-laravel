@@ -116,20 +116,52 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 # /var/lib/nginx membuat direktori spool tidak bisa ditulis worker -> nginx
 # membalas 500 sebelum request masuk ke Laravel.
 #
+# Dua hal yang menentukan, keduanya hasil pengukuran (bukan asumsi):
+#  1. aports main/nginx/APKBUILD membuat ./var/lib/nginx/tmp dengan
+#     "install -dm700 -o nginx" dan ./var/lib/nginx dengan 0750. Mode itu hanya
+#     memadai untuk uid "nginx".
+#  2. ngx_create_paths() membuat + men-chown/men-chmod direktori TERDALAM saja
+#     (mode 0700) dan tidak pernah menyentuh induknya. Ia melakukannya untuk SEMUA
+#     path yang terdaftar di cycle->paths, termasuk --http-uwsgi-temp-path dan
+#     --http-scgi-temp-path hasil compile Alpine yang tidak pernah kita tulis di
+#     konfigurasi.
+#
+# Jadi ada DUA kegagalan berbeda yang harus ditutup:
+#  - leaf ada tapi bukan aksesibel worker -> open() ... client_body/0000000001
+#    failed (13: Permission denied) -> HTTP 500 (gejala awal RC-1). Yang
+#    menyembuhkan: chown ke user worker + chmod pada leaf dan induknya.
+#  - induk tidak bisa ditulis uid yang menjalankan nginx ->
+#    [emerg] mkdir() "/var/lib/nginx/tmp/uwsgi" failed (13: Permission denied)
+#    -> nginx GAGAL START sama sekali, bukan 500. Direproduksi dengan nginx -t
+#    pada induk ber-mode 0500 sementara direktori uwsgi belum ada.
+#
+# Karena itu /var/lib/nginx diberi 0755 (bawaan 0750 tidak memberi apa pun ke
+# "other", padahal path harus bisa dilintasi) dan /var/lib/nginx/tmp diberi 1777
+# seperti /tmp: uid mana pun boleh membuat direktori anak di dalamnya, tetapi
+# sticky bit melarang menghapus entri milik uid lain. Berkas spool sendiri tetap
+# 0600 milik worker, jadi tidak ada isi upload yang terbuka untuk uid lain.
+#
 # User worker dibaca dari config bawaan (bukan hardcode) supaya kepemilikan tidak
-# bisa bergeser diam-diam lagi, dan direktori spool diberi mode sticky-world-writable
-# (1777, seperti /tmp) supaya tetap berfungsi bila container dijalankan sebagai user
-# non-root: saat master nginx bukan root, direktif "user" diabaikan dan nginx TIDAK
-# mem-chown direktori temp saat start.
+# bisa bergeser diam-diam lagi. sed dipakai sebagai pengganti awk: Alpine menjamin
+# CONFIG_SED=y, dan pola di bawah hanya memakai "*" pada character class POSIX —
+# tanpa interval expression \{1,\} — sehingga tidak bergantung pada fitur regex
+# busybox yang lebih baru. "user" disyaratkan diikuti minimal satu whitespace agar
+# direktif lain yang berawalan "user" tidak ikut tertangkap. Build sengaja GAGAL
+# (bukan diam-diam memakai "nginx") bila "user" tidak terbaca atau usernya tidak
+# ada: Dockerfile merah lebih murah daripada upload yang 500 secara sunyi.
 RUN set -eux; \
-    worker_user="$(awk '$1 == "user" { n = split($2, a, ";"); print a[1]; exit }' /etc/nginx/nginx.conf)"; \
-    : "${worker_user:=nginx}"; \
+    worker_user="$(sed -n 's/^[[:space:]]*user[[:space:]][[:space:]]*\([^;[:space:]]*\).*/\1/p' /etc/nginx/nginx.conf | head -n1)"; \
+    [ -n "$worker_user" ]; \
     id -u "$worker_user" >/dev/null; \
     mkdir -p /var/log/supervisor /var/run/nginx /run/nginx /var/log/nginx \
-             /var/lib/nginx/tmp/client_body /var/lib/nginx/tmp/fastcgi /var/lib/nginx/tmp/proxy; \
+             /var/lib/nginx/tmp \
+             /var/lib/nginx/tmp/client_body /var/lib/nginx/tmp/fastcgi /var/lib/nginx/tmp/proxy \
+             /var/lib/nginx/tmp/uwsgi /var/lib/nginx/tmp/scgi; \
     chown -R "$worker_user":www-data /var/lib/nginx; \
-    chmod 0755 /var/lib/nginx /var/lib/nginx/tmp; \
-    chmod 1777 /var/lib/nginx/tmp/client_body /var/lib/nginx/tmp/fastcgi /var/lib/nginx/tmp/proxy; \
+    chmod 0755 /var/lib/nginx; \
+    chmod 1777 /var/lib/nginx/tmp \
+               /var/lib/nginx/tmp/client_body /var/lib/nginx/tmp/fastcgi /var/lib/nginx/tmp/proxy \
+               /var/lib/nginx/tmp/uwsgi /var/lib/nginx/tmp/scgi; \
     chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/log/nginx /run/nginx; \
     chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
 
