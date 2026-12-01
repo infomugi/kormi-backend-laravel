@@ -274,15 +274,20 @@
                         </div>
 
                         @if($foto_profil_baru)
-                            @php $ekstensiFotoProfil = strtolower($foto_profil_baru->getClientOriginalExtension()); @endphp
-                            @if(in_array($ekstensiFotoProfil, ['jpg', 'jpeg', 'png', 'webp']))
+                            {{-- isPreviewable() lebih andal daripada mencocokkan ekstensi nama
+                                 file: berkas .jpg palsu tetap ditolak Livewire untuk pratinjau. --}}
+                            @php($pratinjauProfil = \App\Support\PratinjauUnggahan::url($foto_profil_baru))
+                            @if($pratinjauProfil)
                                 <div class="kd-photo-preview">
-                                    <img src="{{ $foto_profil_baru->temporaryUrl() }}" alt="Pratinjau foto profil baru">
+                                    <img src="{{ $pratinjauProfil }}" alt="Pratinjau foto profil baru">
                                 </div>
                             @else
                                 <div class="kd-file-chip">
                                     <i data-lucide="file" class="w-4 h-4"></i>
-                                    <span>{{ $foto_profil_baru->getClientOriginalName() }}</span>
+                                    <span>{{ \App\Support\PratinjauUnggahan::nama($foto_profil_baru) }}</span>
+                                    @if($ukuranProfil = \App\Support\PratinjauUnggahan::ukuran($foto_profil_baru))
+                                        <span class="kd-optional">{{ $ukuranProfil }}</span>
+                                    @endif
                                 </div>
                             @endif
                         @elseif($user->foto_profil_url)
@@ -492,15 +497,18 @@
                             </div>
 
                             @if($foto_duta_baru)
-                                @php $ekstensiFotoDuta = strtolower($foto_duta_baru->getClientOriginalExtension()); @endphp
-                                @if(in_array($ekstensiFotoDuta, ['jpg', 'jpeg', 'png', 'webp']))
+                                @php($pratinjauDuta = \App\Support\PratinjauUnggahan::url($foto_duta_baru))
+                                @if($pratinjauDuta)
                                     <div class="kd-photo-preview">
-                                        <img src="{{ $foto_duta_baru->temporaryUrl() }}" alt="Pratinjau foto duta baru">
+                                        <img src="{{ $pratinjauDuta }}" alt="Pratinjau foto duta baru">
                                     </div>
                                 @else
                                     <div class="kd-file-chip">
                                         <i data-lucide="file" class="w-4 h-4"></i>
-                                        <span>{{ $foto_duta_baru->getClientOriginalName() }}</span>
+                                        <span>{{ \App\Support\PratinjauUnggahan::nama($foto_duta_baru) }}</span>
+                                        @if($ukuranDuta = \App\Support\PratinjauUnggahan::ukuran($foto_duta_baru))
+                                            <span class="kd-optional">{{ $ukuranDuta }}</span>
+                                        @endif
                                     </div>
                                 @endif
                             @elseif($duta?->foto_duta_url)

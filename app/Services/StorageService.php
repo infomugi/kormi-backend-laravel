@@ -147,6 +147,15 @@ class StorageService
      */
     public function uploadGambar($file, string $folder = 'gambar'): string
     {
+        // Snapshot Livewire dapat mengembalikan properti upload sebagai STRING (URL
+        // sementara) bila halaman dimuat ulang sesudah file dipilih. Dipakai apa adanya
+        // berarti `Call to a member function getRealPath() on string` = HTTP 500 untuk
+        // seluruh form. Ditolak lewat InvalidArgumentException supaya semua pemanggil
+        // (yang sudah menangkap jenis exception ini) menampilkan pesan Indonesia.
+        if (!is_object($file) || !method_exists($file, 'getRealPath')) {
+            throw new \InvalidArgumentException('Berkas tidak terbaca di server. Pilih ulang berkas, lalu simpan kembali.');
+        }
+
         $realPath = $file->getRealPath();
         if (!$realPath || !file_exists($realPath)) {
             throw new \InvalidArgumentException('Berkas tidak ditemukan atau gagal diunggah.');
@@ -160,15 +169,9 @@ class StorageService
             return $this->uploadSvg($realPath, $folder);
         }
 
-        $allowedMimes = [
-            'image/jpeg' => 'jpg',
-            'image/png'  => 'png',
-            'image/webp' => 'webp',
-            'image/gif'  => 'gif',
-            'image/vnd.microsoft.icon' => 'ico',
-            'image/x-icon' => 'ico',
-            'image/x-ico' => 'ico',
-        ];
+        // Satu sumber daftar MIME gambar: dipakai juga oleh ekstensiDariFile() supaya
+        // badge "Format" sama dengan ekstensi kunci object yang ditulis ke bucket.
+        $allowedMimes = self::MIME_GAMBAR_DIIZINKAN;
 
         if (!isset($allowedMimes[$mime])) {
             throw new \InvalidArgumentException('Format berkas gambar tidak valid atau tidak diizinkan. Hanya diperbolehkan JPG, PNG, WEBP, GIF, ICO, dan SVG.');
@@ -241,11 +244,53 @@ class StorageService
     }
 
     /**
+     * Unsur SVG yang boleh bertahan setelah sanitasi.
+     *
+     * Dulu daftar ini berupa DENYLIST (script, foreignObject, animation, set, handler),
+     * sehingga setiap varian nama lolos tanpa terlihat:
+     *   - `<ForeignObject>`  -> XPath `local-name()="foreignObject"` bersifat case-sensitive
+     *   - `<ANIMATE>`        -> denylist menyebut "animation", bukan "animate"
+     *   - `<STYLE>`          -> query `local-name()="style"` juga case-sensitive
+     * Allowlist memotong seluruh keluarga varian itu sekaligus: apa pun yang tidak dikenal
+     * dibuang, tanpa perlu menebak ejaan unsur berbahaya.
+     *
+     * `image` ikut dibuka karena aturan (b) di tautanBerbahaya() mengizinkan
+     * `data:image/...;base64,` untuk logo yang menenamkan raster.
+     */
+    private const SVG_UNSUR_DIIZINKAN = [
+        'svg', 'g', 'defs', 'use', 'symbol', 'title', 'desc',
+        'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+        'text', 'tspan', 'tref',
+        'clippath', 'mask', 'lineargradient', 'radialgradient', 'stop', 'filter',
+        'image',
+    ];
+
+    /**
+     * Atribut yang nilainya sebuah tautan/referensi dan karenanya wajib diuji protokolnya.
+     */
+    private const SVG_ATRIBUT_TAUTAN = [
+        'href', 'xlink:href', 'src', 'action', 'formaction', 'to', 'from', 'by', 'values',
+    ];
+
+    /**
+     * Namespace atribut yang boleh dipertahankan (nilainya tetap diuji bila berupa tautan).
+     */
+    private const SVG_NAMESPACE_DIIZINKAN = [
+        'http://www.w3.org/2000/svg',
+        'http://www.w3.org/1999/xlink',
+        'http://www.w3.org/2000/xmlns/',
+    ];
+
+    /**
      * Buang semua mekanisme eksekusi/muat-dari-jauh di dalam SVG.
      *
-     * DOCTYPE + entity eksternal (anti XXE) membuat berkas ditolak seluruhnya, sedangkan
-     * <script>, <foreignObject>, atribut event handler on*, href javascript:/data:, dan
-     * <style> berisi @import atau url(http...) dibuang dari pohon DOM.
+     * DOCTYPE + entity eksternal (anti XXE) membuat berkas ditolak seluruhnya. Setelah itu
+     * pohon DOM disaring dengan allowlist unsur, atribut event handler (on*) dan atribut
+     * ber-namespace asing (termasuk `xml:base`) dibuang, dan setiap atribut yang dapat memuat
+     * URL diuji protokolnya memakai nilai yang sudah dinormalisasi.
+     *
+     * Hasil akhir tetap dijaga satu regex terakhir; bila masih ada sisa, berkas DITOLAK
+     * (null) dan tidak ditulis ke storage sama sekali.
      *
      * @return string|null  SVG hasil sanitasi, atau null bila tidak bisa diamankan.
      */
@@ -276,53 +321,50 @@ class StorageService
             return null;
         }
 
+        // 1. ALLOWLIST unsur: semua unsur di luar daftar dibuang beserta isinya.
+        //    localName dipakai (bukan tagName) agar prefix namespace tidak ikut dibandingkan.
+        foreach (iterator_to_array($dokumen->getElementsByTagName('*')) as $simpul) {
+            if (!$simpul instanceof \DOMElement || $this->svgUnsurDiizinkan($simpul->localName)) {
+                continue;
+            }
+            $simpul->parentNode?->removeChild($simpul);
+        }
+
+        // 2. Atribut: buang on* dan atribut ber-namespace asing, uji nilai bertipe tautan.
         $xPath = new \DOMXPath($dokumen);
-
-        // 1. Unsur yang tidak pernah kami izinkan di dalam berkas SVG.
-        foreach (['script', 'foreignObject', 'handler', 'animation', 'set'] as $namaUnsur) {
-            $daftar = $xPath->query('//*[local-name()="' . $namaUnsur . '"]');
-            if (!$daftar) {
-                continue;
-            }
-            /** @var \DOMNode $simpul */
-            foreach (iterator_to_array($daftar->getIterator()) as $simpul) {
-                $simpul->parentNode?->removeChild($simpul);
-            }
-        }
-
-        // 2. Atribut: buang event handler (on*) dan tautan berbahaya.
         $atributTerpilih = $xPath->query('//@*');
-        /** @var \DOMAttr $atribut */
-        foreach ($atributTerpilih ? iterator_to_array($atributTerpilih->getIterator()) : [] as $atribut) {
-            $nama = strtolower($atribut->nodeName);
-            $nilai = trim((string) $atribut->nodeValue);
 
-            if (str_starts_with($nama, 'on')) {
-                $atribut->parentNode?->removeAttributeNode($atribut);
+        foreach ($atributTerpilih ? iterator_to_array($atributTerpilih->getIterator()) : [] as $atribut) {
+            if (!$atribut instanceof \DOMAttr || $atribut->parentNode === null) {
                 continue;
             }
 
-            $tautan = in_array($nama, ['href', 'xlink:href'], true);
-            $gaya = $nama === 'style';
+            $nama = strtolower($atribut->localName !== '' ? $atribut->localName : $atribut->nodeName);
+            $namaLengkap = strtolower($atribut->nodeName);
+            $namespace = (string) $atribut->namespaceURI;
+            $nilai = (string) $atribut->nodeValue;
 
-            if (($tautan && $this->tautanBerbahaya($nilai)) || ($gaya && $this->gayaBerbahaya($nilai))) {
-                $atribut->parentNode?->removeAttributeNode($atribut);
+            $asing = $namespace !== '' && !in_array($namespace, self::SVG_NAMESPACE_DIIZINKAN, true);
+
+            // Event handler (onload, ONERROR, ...) dan xml:*/xlink:base tidak pernah dibutuhkan logo.
+            if (str_starts_with($nama, 'on') || $asing || $namaLengkap === 'xlink:base') {
+                $atribut->parentNode->removeAttributeNode($atribut);
+                continue;
             }
-        }
 
-        // 3. Isi <style> ... </style> juga ikut diperiksa.
-        $gayaUnsur = $xPath->query('//*[local-name()="style"]');
-        /** @var \DOMNode $simpul */
-        foreach ($gayaUnsur ? iterator_to_array($gayaUnsur->getIterator()) : [] as $simpul) {
-            if ($this->gayaBerbahaya((string) $simpul->textContent)) {
-                $simpul->parentNode?->removeChild($simpul);
+            $tautan = in_array($nama, self::SVG_ATRIBUT_TAUTAN, true)
+                || in_array($namaLengkap, self::SVG_ATRIBUT_TAUTAN, true);
+
+            if (($tautan && $this->tautanBerbahaya($nilai)) || ($nama === 'style' && $this->gayaBerbahaya($nilai))) {
+                $atribut->parentNode->removeAttributeNode($atribut);
             }
         }
 
         $hasil = $dokumen->saveXML();
 
-        // Jaring pengaman terakhir: tidak boleh ada sisa tag skrip.
-        if ($hasil === false || preg_match('/<\s*script|on(?:load|error|click|mouseover)\s*=/i', $hasil)) {
+        // Jaring pengaman terakhir: apa pun yang masih tersisa dari daftar berbahaya
+        // membuat seluruh berkas ditolak, bukan sekadar ditulis setengah bersih.
+        if ($hasil === false || $this->svgMengandungMuatanBerbahaya((string) $hasil)) {
             return null;
         }
 
@@ -330,18 +372,52 @@ class StorageService
     }
 
     /**
+     * Unsur SVG dikenal dan diizinkan? Unsur filter primitives (feGaussianBlur, feColorMatrix,
+     * ...) diterima lewat prefiks "fe" karena case-insensitivity sudah ditangani strtolower().
+     */
+    protected function svgUnsurDiizinkan(string $namaUnsur): bool
+    {
+        $rendah = strtolower($namaUnsur);
+
+        return in_array($rendah, self::SVG_UNSUR_DIIZINKAN, true)
+            || preg_match('/^fe[a-z0-9]+$/', $rendah) === 1;
+    }
+
+    /**
+     * Sisa muatan di dalam SVG yang sudah disanitasi (dipakai juga untuk menolak hasil).
+     */
+    protected function svgMengandungMuatanBerbahaya(string $svg): bool
+    {
+        $unsur = '(?:script|iframe|foreignobject|animate|set|handler|discard)';
+
+        return preg_match('/<\s*' . $unsur . '\b/i', $svg) === 1
+            || preg_match('/\son\w+\s*=/i', $svg) === 1
+            || preg_match('/<\s*style\b/i', $svg) === 1;
+    }
+
+    /**
      * Tautan di dalam SVG yang memuat skrip atau menunjuk keluar (protokol/protokol-relative).
+     *
+     * Nilai dinormalisasi lebih dulu: pemisah kata seperti TAB/newline di tengah
+     * "java&#9;script:" membuat pemeriksaan prefix pada string yang cuma di-trim() lolos.
+     * Data URI hanya diterima untuk raster base64 (dipakai <image> pada logo tanam).
      */
     protected function tautanBerbahaya(string $nilai): bool
     {
-        $rendah = strtolower(trim($nilai));
+        $bersih = preg_replace('/[\x00-\x20\x7F]/u', '', $nilai) ?? '';
+        $rendah = strtolower($bersih);
 
         if ($rendah === '' || str_starts_with($rendah, '#')) {
             return false;
         }
 
-        return (bool) preg_match('/^(javascript|data|vbscript|file|https?):/i', $rendah)
-            || (bool) preg_match('#^//#i', $rendah);
+        if (preg_match('#^data:image/(?:png|jpe?g|webp|gif);base64,#i', $rendah) === 1) {
+            return false;
+        }
+
+        return preg_match('/^(?:javascript|data|vbscript|file|https?):/i', $rendah) === 1
+            || preg_match('#^//#i', $rendah) === 1
+            || preg_match('/javascript\s*:/i', $rendah) === 1;
     }
 
     /**
@@ -349,7 +425,10 @@ class StorageService
      */
     protected function gayaBerbahaya(string $nilai): bool
     {
-        return (bool) preg_match('/@import|expression\s*\(|url\s*\(\s*[\'"]?\s*(?:https?:|javascript:|data:)/i', $nilai);
+        $bersih = preg_replace('/[\x00-\x20\x7F]/u', '', $nilai) ?? '';
+
+        return preg_match('/@import|expression\s*\(|url\s*\(\s*[\'"]?\s*(?:https?:|javascript:|data:)/i', $bersih) === 1
+            || preg_match('/javascript\s*:/i', $bersih) === 1;
     }
 
     /**
@@ -377,7 +456,10 @@ class StorageService
         $ekstensi = $this->ekstensiDokumen((string) $mime, $realPath);
 
         if ($ekstensi === null) {
-            throw new \InvalidArgumentException($this->pesanDokumenDitolak((string) $mime));
+            throw new \InvalidArgumentException($this->pesanDokumenDitolak(
+                (string) $mime,
+                (string) $file->getClientOriginalExtension()
+            ));
         }
 
         $content = file_get_contents($realPath);
@@ -391,6 +473,28 @@ class StorageService
 
         return $path;
     }
+
+    /**
+     * MIME gambar yang diterima uploadGambar() → ekstensi kunci object di bucket.
+     *
+     * SVG sengaja tidak ada di daftar ini: kontennya XML dan bisa memuat skrip, jadi ia
+     * punya jalur sendiri (uploadSvg + sanitasi allowlist, lihat uploadGambar()).
+     * ICO diterima untuk favicon: finfo memberi image/vnd.microsoft.icon (kadang
+     * image/x-icon) dan getimagesize() memberi IMAGETYPE_ICO.
+     */
+    protected const MIME_GAMBAR_DIIZINKAN = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+        'image/vnd.microsoft.icon' => 'ico',
+        'image/x-icon' => 'ico',
+        'image/x-ico' => 'ico',
+        // Beberapa build libmagic/Symfony melaporkan berkas ICO sebagai
+        // "application/ico". Tanpa alias ini favicon .ico yang sah ditolak
+        // StorageService dengan pesan "Format berkas gambar tidak valid".
+        'application/ico' => 'ico',
+    ];
 
     /**
      * MIME dokumen yang kami terima → ekstensi kunci berkas.
@@ -419,6 +523,25 @@ class StorageService
         'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'zip' => 'application/zip',
     ];
+
+    /**
+     * Ekstensi kunci object yang akan ditulis uploadGambar() untuk MIME hasil sniff.
+     *
+     * SVG dilaporkan sebagai 'svg' (jalur uploadSvg terpisah) supaya pemanggil bisa menolak
+     * lebih awal bila konteksnya hanya menerima raster — misalnya rute konten berita yang
+     * filenya disajikan lewat /berkas/{key} (allowlist raster, lihat BerkasKonten).
+     * null berarti format tidak dikenal.
+     */
+    public static function ekstensiKunciGambar(?string $mime): ?string
+    {
+        $mime = (string) $mime;
+
+        if (str_starts_with($mime, 'image/svg')) {
+            return 'svg';
+        }
+
+        return self::MIME_GAMBAR_DIIZINKAN[$mime] ?? null;
+    }
 
     /**
      * Tentukan ekstensi dokumen dari MIME dan, bila perlu, dari isi kontainer zip.
@@ -480,20 +603,26 @@ class StorageService
      * Pesan penolakan dokumen dalam Bahasa Indonesia, menyebut format yang benar-benar
      * kami dukung supaya pengguna tidak menebak-nebak (RAR/PPT lama sengaja tidak didukung
      * karena libmagic tidak dapat membedakannya secara andal).
+     *
+     * $ekstensi adalah ekstensi berkas yang benar-benar diunggah. Dulu kalimatnya keras
+     * menyebut RAR untuk semua kegagalan, sehingga unggahan .ppt disalahkan sebagai .rar.
      */
-    public function pesanDokumenDitolak(string $mime): string
+    public function pesanDokumenDitolak(string $mime, string $ekstensi = ''): string
     {
         $rendah = strtolower(trim($mime));
+        $label = '.' . strtolower(preg_replace('/[^a-z0-9]/i', '', trim($ekstensi)));
+        $sebut = $label === '.' ? 'Format dokumen' : 'Format ' . $label;
 
-        if (str_contains($rendah, 'rar')) {
-            return 'Format RAR tidak didukung. Kemas ulang berkas menjadi ZIP, atau unggah PDF/DOC/DOCX/XLS/XLSX/PPTX.';
+        if ($label === '.rar' || str_contains($rendah, 'rar')) {
+            return $sebut . ' tidak didukung. Kemas ulang berkas menjadi .zip, atau unggah PDF/DOC/DOCX/XLS/XLSX/PPTX.';
         }
 
-        if (in_array($rendah, ['application/vnd.ms-powerpoint', 'application/powerpoint', 'application/x-msdownload'], true)) {
-            return 'Format PowerPoint lama (.ppt) tidak dapat dikenali dengan andal. Simpan sebagai .pptx lalu unggah kembali.';
+        if (in_array($label, ['.ppt', '.pps', '.pot'], true)
+            || in_array($rendah, ['application/vnd.ms-powerpoint', 'application/powerpoint', 'application/x-msdownload'], true)) {
+            return $sebut . ' versi lama tidak dapat dikenali dengan andal. Simpan sebagai .pptx lalu unggah kembali.';
         }
 
-        return 'Format dokumen tidak didukung. Yang diperbolehkan: PDF, DOC, DOCX, XLS, XLSX, PPTX, dan ZIP.';
+        return $sebut . ' tidak didukung. Yang diperbolehkan: PDF, DOC, DOCX, XLS, XLSX, PPTX, dan ZIP.';
     }
 
     /**
@@ -517,14 +646,19 @@ class StorageService
             return strtoupper($dokumen);
         }
 
-        $gambar = array_flip([
-            'image/jpeg' => 'jpg',
-            'image/png' => 'png',
-            'image/webp' => 'webp',
-            'image/gif' => 'gif',
-        ])[$mime] ?? null;
+        // Peta MIME gambar → ekstensi kunci. Dulu baris ini menuliskan
+        // ['image/jpeg' => 'jpg', ...] lalu membungkusnya dengan array_flip(), sehingga
+        // kunci yang dicari adalah 'jpg' (bukan 'image/jpeg') dan lookup-nya selalu NULL.
+        // Akibatnya kode selalu jatuh ke getClientOriginalExtension(): badge "Format"
+        // mengikuti nama file dari klien, bukan isi berkas, dan bisa beda dari ekstensi
+        // object yang benar-benar ditulis ke bucket.
+        $gambar = self::ekstensiKunciGambar($mime);
 
-        return strtoupper($gambar ?? ($this->getEkstensi($file) ?: 'FILE'));
+        if ($gambar !== null && $gambar !== 'svg') {
+            return strtoupper($gambar);
+        }
+
+        return strtoupper($this->getEkstensi($file) ?: 'FILE');
     }
 
     /**

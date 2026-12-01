@@ -72,7 +72,30 @@
         :class="isDragging ? 'border-emerald-500 bg-emerald-50/70 scale-[0.99] ring-4 ring-emerald-500/10' : '{{ $upload ? 'border-emerald-500 bg-emerald-50/20' : 'border-slate-200/90 bg-slate-50/60 hover:bg-slate-100/70 hover:border-emerald-400/80' }}'"
     >
         @if($upload)
-            <img src="{{ $upload->temporaryUrl() }}" class="w-full h-full object-cover" alt="Preview Unggahan">
+            {{-- temporaryUrl() melempar FileNotPreviewableException untuk ekstensi di luar
+                 preview_mimes (mis. favicon .ico). Tanpa penjagaan ini seluruh halaman
+                 admin ikut 500, jadi pratinjau diambil lewat helper yang aman. --}}
+            @php $urlPratinjau = \App\Support\PratinjauUnggahan::url($upload); @endphp
+            @if($urlPratinjau)
+                <img src="{{ $urlPratinjau }}" class="w-full h-full object-cover" alt="Preview Unggahan">
+            @else
+                <div class="w-full h-full flex flex-col items-center justify-center gap-1.5 text-center px-4">
+                    <i data-lucide="file" class="w-7 h-7 text-slate-300"></i>
+                    <p class="text-[11px] font-bold text-slate-600 break-all">{{ \App\Support\PratinjauUnggahan::nama($upload) }}</p>
+                    <p class="text-[10px] text-slate-400">
+                        {{-- Direktif sebaris yang menempel teks tidak ikut dikompilasi oleh
+                           Livewire (ExtendBlade), sehingga penutupnya menutup blok if induk
+                           dan seluruh render komponen ini gagal. Nilai dihitung lebih dulu,
+                           percabangan ditulis dalam blok multi-baris. --}}
+                        @php $ukuranBerkas = \App\Support\PratinjauUnggahan::ukuran($upload); @endphp
+                        @if($ukuranBerkas)
+                            Pratinjau tidak tersedia untuk format ini • {{ $ukuranBerkas }}
+                        @else
+                            Pratinjau tidak tersedia untuk format ini
+                        @endif
+                    </p>
+                </div>
+            @endif
             <div class="absolute inset-0 bg-slate-900/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-2xs">
                 <span class="px-3 py-1.5 rounded-xl bg-white/95 text-slate-900 text-xs font-black shadow-lg flex items-center gap-1.5">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-emerald-600"></i>
@@ -148,7 +171,18 @@
         
         @if($upload)
             <div class="flex items-center justify-between w-full text-[11px] text-slate-500 font-medium">
-                <span class="font-bold text-emerald-800 truncate pr-2">&#10003; {{ round($upload->getSize() / 1024, 1) }} KB siap</span>
+                {{--getSize() pada properti yang isinya string (snapshot basi setelah
+                  berkas sementara dibersihkan) dulu membuat halaman 500. Nilai diambil
+                  lewat helper yang sama seperti pratinjau. --}}
+                @php $ukuranSiap = \App\Support\PratinjauUnggahan::ukuran($upload); @endphp
+                <span class="font-bold text-emerald-800 truncate pr-2">
+                    &#10003;
+                    @if($ukuranSiap)
+                        {{ $ukuranSiap }} siap
+                    @else
+                        Berkas siap
+                    @endif
+                </span>
                 <button 
                     type="button" 
                     wire:click="$set('{{ $name }}', null)" 

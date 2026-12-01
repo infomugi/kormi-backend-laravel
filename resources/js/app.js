@@ -501,9 +501,25 @@ window.kormiEditor = function(initialContent = '') {
             const file = event.target.files && event.target.files[0];
             if (!file) return;
 
-            // Validate image
-            if (!file.type.startsWith('image/')) {
-                alert('Silakan pilih berkas gambar yang valid (JPG, PNG, WEBP).');
+            // Format yang sama dengan allowlist rute /berkas/{key}
+            // (App\Support\BerkasKonten::EKSTENSI_DIIZINKAN). Dulu SVG lolos
+            // pemeriksaan di sini dan rule server hanya "image", jadi objek
+            // .svg sempat tertulis lalu 404 permanen di halaman artikel (F-2).
+            const tipe = (file.type || '').toLowerCase();
+            const ekstensi = ((file.name || '').split('.').pop() || '').toLowerCase();
+            const rasterBoleh = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+            const ekstensiBoleh = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+
+            if (!rasterBoleh.includes(tipe) && !ekstensiBoleh.includes(ekstensi)) {
+                const label = ekstensi || tipe || 'berkas';
+                alert('Foto artikel hanya menerima JPG, JPEG, PNG, WEBP, atau GIF (maks 10 MB). Format .' + label + ' tidak didukung, jadi berkas tidak diunggah.');
+                event.target.value = '';
+                return;
+            }
+
+            if (file.size > 10 * 1024 * 1024) {
+                alert('Ukuran foto artikel maksimal 10 MB. Berkas ini ' + (file.size / 1024 / 1024).toFixed(1) + ' MB, jadi tidak diunggah.');
+                event.target.value = '';
                 return;
             }
 
@@ -543,12 +559,17 @@ window.kormiEditor = function(initialContent = '') {
                     body: formData
                 });
 
-                const result = await response.json();
+                let hasil = null;
+                try {
+                    hasil = await response.json();
+                } catch (e) {
+                    hasil = null; // Balasan bukan JSON (mis. halaman error) — tangani di bawah.
+                }
 
-                if (result.success && (result.url || result.path)) {
+                if (hasil && hasil.success && (hasil.url || hasil.path)) {
                     // Yang ditanam ke naskah HANYA referensi path (/berkas/<key>), bukan signed URL.
                     // Tanda tangan URL dicetak ulang lewat route tersebut setiap halaman dibuka.
-                    const srcGambar = result.url || `/berkas/${result.path}`;
+                    const srcGambar = hasil.url || `/berkas/${hasil.path}`;
 
                     const imgHtml = `\n<figure class="my-6 text-center">\n  <img src="${srcGambar}" alt="${caption}" class="w-full rounded-2xl shadow-md border border-slate-100 object-cover">\n  <figcaption class="text-xs text-slate-500 mt-2 italic">Foto: ${caption}</figcaption>\n</figure>\n`;
                     
@@ -572,7 +593,12 @@ window.kormiEditor = function(initialContent = '') {
                     this.notifPasteMd = true;
                     setTimeout(() => { this.notifPasteMd = false; }, 3500);
                 } else {
-                    alert('Gagal mengunggah foto: ' + (result.message || 'Terjadi kesalahan'));
+                    // Selalu tampilkan kegagalan (dulu `result.message` yang sudah tidak
+                    // didefinisikan -> ReferenceError, dan balasan non-JSON diam-diam).
+                    const pesan = (hasil && hasil.errors && hasil.errors.foto && hasil.errors.foto[0])
+                        || (hasil && hasil.message)
+                        || 'Server menolak berkas (HTTP ' + response.status + ').';
+                    alert('Gagal mengunggah foto: ' + pesan);
                 }
             } catch (err) {
                 console.error(err);

@@ -308,8 +308,17 @@
                     <div class="p-5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white space-y-4 shadow-lg">
                         <!-- Header Mockup -->
                         <div class="flex items-center gap-3 pb-3 border-b border-white/10">
-                            @if($uploadLogo)
-                                <img src="{{ $uploadLogo->temporaryUrl() }}" class="h-10 w-auto object-contain" alt="Logo">
+                            @php
+                                // Logo/favicon yang baru dipilih belum tentu bisa dipratinjau
+                                // (mis. .ico) — temporaryUrl() tanpa penjagaan membuat halaman 500.
+                                $pratinjauLogo = \App\Support\PratinjauUnggahan::url($uploadLogo);
+                            @endphp
+                            @if($pratinjauLogo)
+                                <img src="{{ $pratinjauLogo }}" class="h-10 w-auto object-contain" alt="Logo">
+                            @elseif($uploadLogo)
+                                <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center" title="{{ \App\Support\PratinjauUnggahan::nama($uploadLogo) }}">
+                                    <i data-lucide="file" class="w-4 h-4 text-emerald-300"></i>
+                                </div>
                             @elseif($logo_path)
                                 <img src="{{ app(\App\Services\StorageService::class)->getTemporaryUrl($logo_path) }}" class="h-10 w-auto object-contain" alt="Logo">
                             @else

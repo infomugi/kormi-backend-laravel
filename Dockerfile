@@ -106,10 +106,32 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 # Ensure executable permission for entrypoint
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
-# Create necessary runtime directories and set ownership & permissions
-RUN mkdir -p /var/log/supervisor /var/run/nginx /run/nginx /var/lib/nginx/tmp /var/log/nginx \
-    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/lib/nginx /var/log/nginx /run/nginx \
-    && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
+# Create runtime directories and set ownership & permissions.
+#
+# RC-1 (upload >±10 KB -> HTTP 500 di kormibdg.id): body request yang melebihi
+# client_body_buffer_size di-spool oleh PROSES WORKER nginx ke direktori
+# client_body_temp_path (docker/nginx.conf: /var/lib/nginx/tmp/*). Paket nginx
+# Alpine menjalankan worker sebagai user yang tertulis di /etc/nginx/nginx.conf
+# ("user nginx;"), sedangkan PHP-FPM memakai www-data. chown -R www-data:www-data
+# /var/lib/nginx membuat direktori spool tidak bisa ditulis worker -> nginx
+# membalas 500 sebelum request masuk ke Laravel.
+#
+# User worker dibaca dari config bawaan (bukan hardcode) supaya kepemilikan tidak
+# bisa bergeser diam-diam lagi, dan direktori spool diberi mode sticky-world-writable
+# (1777, seperti /tmp) supaya tetap berfungsi bila container dijalankan sebagai user
+# non-root: saat master nginx bukan root, direktif "user" diabaikan dan nginx TIDAK
+# mem-chown direktori temp saat start.
+RUN set -eux; \
+    worker_user="$(awk '$1 == "user" { n = split($2, a, ";"); print a[1]; exit }' /etc/nginx/nginx.conf)"; \
+    : "${worker_user:=nginx}"; \
+    id -u "$worker_user" >/dev/null; \
+    mkdir -p /var/log/supervisor /var/run/nginx /run/nginx /var/log/nginx \
+             /var/lib/nginx/tmp/client_body /var/lib/nginx/tmp/fastcgi /var/lib/nginx/tmp/proxy; \
+    chown -R "$worker_user":www-data /var/lib/nginx; \
+    chmod 0755 /var/lib/nginx /var/lib/nginx/tmp; \
+    chmod 1777 /var/lib/nginx/tmp/client_body /var/lib/nginx/tmp/fastcgi /var/lib/nginx/tmp/proxy; \
+    chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/log/nginx /run/nginx; \
+    chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
 
 # Coolify exposes port 80 by default for web applications
 EXPOSE 80

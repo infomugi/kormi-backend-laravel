@@ -156,15 +156,44 @@ Route::prefix('admin')->group(function () {
             Route::get('/berita/tambah', BeritaForm::class)->name('admin.berita.tambah');
             Route::get('/berita/{id}/edit', BeritaForm::class)->name('admin.berita.edit');
             Route::post('/berita/upload-foto-konten', function (\Illuminate\Http\Request $request) {
-                $request->validate([
-                    'foto' => 'required|image|max:10240', // Maks 10MB
-                ]);
+                // Raster saja. Aturan "image" saja pernah meloloskan image/svg+xml:
+                // berkas tersimpan sebagai berita/konten/<uuid>.svg, sedangkan rute publik
+                // /berkas/{key} hanya menyajikan ekstensi di allowlist raster
+                // (App\Support\BerkasKonten::EKSTENSI_DIIZINKAN) sehingga artikel selamanya
+                // 404 — dan editor menampilkan flash "berhasil". SVG juga vektor yang
+                // disematkan langsung ke halaman, jadi penolakan di sini ganda manfaatnya.
+                $raster = implode(',', \App\Support\BerkasKonten::EKSTENSI_DIIZINKAN);
+
+                $request->validate(
+                    ['foto' => 'required|image|mimes:' . $raster . '|max:10240'],
+                    [
+                        'foto.required' => 'Berkas gambar belum dipilih.',
+                        'foto.image' => 'Foto artikel harus berupa berkas gambar (bukan dokumen atau arsip).',
+                        'foto.mimes' => 'Format foto artikel harus salah satu dari: ' . strtoupper(str_replace(',', ', ', $raster)) . '. Maksimal 10 MB.',
+                        'foto.max' => 'Ukuran foto artikel maksimal 10 MB.',
+                    ]
+                );
 
                 /** @var \App\Services\StorageService $storage */
                 $storage = app(\App\Services\StorageService::class);
 
+                // Penjaga kedua, dieksekusi SEBELUM ada objek apa pun ditulis: ekstensi
+                // kunci yang akan dipakai uploadGambar() harus termasuk allowlist serve.
+                $file = $request->file('foto');
+                $mimeKonten = (string) (new \finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath());
+                $ekstensiKunci = \App\Services\StorageService::ekstensiKunciGambar($mimeKonten);
+
+                if ($ekstensiKunci === null || !in_array($ekstensiKunci, \App\Support\BerkasKonten::EKSTENSI_DIIZINKAN, true)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Format foto tidak didukung untuk konten artikel ('
+                            . ($ekstensiKunci ? '.' . strtoupper($ekstensiKunci) : 'isi berkas bukan gambar')
+                            . '). Gunakan JPG, JPEG, PNG, WEBP, atau GIF — maksimal 10 MB.',
+                    ], 422);
+                }
+
                 try {
-                    $path = $storage->uploadGambar($request->file('foto'), 'berita/konten');
+                    $path = $storage->uploadGambar($file, 'berita/konten');
                 } catch (\InvalidArgumentException $e) {
                     // Ditolak validasi konten (format/polyglot) — pesan Indonesia, bukan 500.
                     return response()->json([

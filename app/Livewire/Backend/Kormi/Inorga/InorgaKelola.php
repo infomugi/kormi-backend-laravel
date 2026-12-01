@@ -367,11 +367,16 @@ class InorgaKelola extends Component
                 $pathBaru = $storage->uploadGambar($this->uploadLogo, 'inorga/logo');
             } catch (\InvalidArgumentException $e) {
                 $this->addError('uploadLogo', $e->getMessage());
+                // Berkas yang baru saja ditolak dibuang: kalau dibiarkan, properti masih
+                // berisi file mati dan permintaan berikutnya memvalidasi ulang file itu.
+                // Baris TIDAK ditulis dan field lain tidak disentuh (lihat laporan F-4).
+                $this->uploadLogo = null;
 
                 return;
             } catch (\RuntimeException $e) {
                 report($e);
                 $this->addError('uploadLogo', $e->getMessage());
+                $this->uploadLogo = null;
 
                 return;
             }

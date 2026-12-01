@@ -50,8 +50,11 @@ class BerkasController extends Controller
 
         // Cache redirect-nya (bukan isinya) lebih pendek dari umur signed URL, sehingga
         // penandatanganan tidak terjadi pada setiap permintaan gambar.
+        // "private", bukan "public": Location berisi X-Amz-Credential + X-Amz-Signature,
+        // jadi respons 302 ini adalah materi kredensial sementara yang tidak boleh
+        // disimpan proxy/shared cache meskipun umur entri (600 d) lebih pendek dari TTL (900 d).
         $respons = redirect()->away($url);
-        $respons->headers->set('Cache-Control', 'public, max-age=' . BerkasKonten::UMUR_CACHE_DETIK);
+        $respons->headers->set('Cache-Control', 'private, max-age=' . BerkasKonten::UMUR_CACHE_DETIK);
         $respons->headers->set('X-Content-Type-Options', 'nosniff');
         $respons->headers->set('Referrer-Policy', 'no-referrer');
 

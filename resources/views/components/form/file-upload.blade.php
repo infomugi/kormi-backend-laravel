@@ -1,20 +1,42 @@
+@php
+    // Plafon yang dipakai penjaga ukuran di bawah dibaca dari aturan staging Livewire,
+    // bukan angka tetap: properti maxSizeMB sebelumnya keras 10 MB dan tidak pernah
+    // digunakan, sehingga salinan "Maksimal 50 MB" di menu tidak punya padanan nyata.
+    $plafonStagingMB = \App\Support\PenolakanUnggahanStaging::plafonMB();
+@endphp
+
 @props([
     'upload' => null,
     'savedPath' => null,
     'name' => 'uploadBerkas',
     'inputId' => 'fileDropzoneInput_' . rand(1000, 9999),
     'accept' => '.pdf,.doc,.docx,.xls,.xlsx,.pptx,.zip',
-    'maxSizeMB' => 10,
+    'maxSizeMB' => $plafonStagingMB,
     'title' => 'Unggah Dokumen Berkas',
-    'subtitle' => 'PDF, DOC, DOCX, XLS, XLSX, PPTX, ZIP (Maksimal 10 MB)',
+    'subtitle' => 'PDF, DOC, DOCX, XLS, XLSX, PPTX, ZIP (Maksimal '.$plafonStagingMB.' MB)',
 ])
 
 <div 
     x-data="{
         isDragging: false,
-        handleFiles(files) {
+        penolakanUkuran: null,
+        plafonByte: {{ max((int) $maxSizeMB, 0) }} * 1024 * 1024,
+        handleFiles(files, input) {
             if (!files || files.length === 0) return;
             const file = files[0];
+            this.penolakanUkuran = null;
+
+            // Berkas di atas plafon tidak dikirim sama sekali. Menolaknya setelah seluruh
+            // byte masuk ke endpoint staging hanya menghasilkan pesan galat jauh di belakang
+            // (dan memakai ruang disk container untuk berkas yang pasti dibuang).
+            if (this.plafonByte > 0 && file.size > this.plafonByte) {
+                const mb = (file.size / 1024 / 1024).toFixed(1).replace('.', ',');
+                this.penolakanUkuran = 'Ukuran berkas ' + mb + ' MB, melewati batas '
+                    + {{ max((int) $maxSizeMB, 0) }} + ' MB. Berkas tidak dikirim.';
+                this.isDragging = false;
+                if (input) input.value = '';
+                return;
+            }
 
             @this.upload('{{ $name }}', file, 
                 () => { this.isDragging = false; }, 
@@ -28,7 +50,7 @@
     <div 
         @dragover.prevent="isDragging = true"
         @dragleave.prevent="isDragging = false"
-        @drop.prevent="isDragging = false; handleFiles($event.dataTransfer.files)"
+        @drop.prevent="isDragging = false; handleFiles($event.dataTransfer.files, $refs.genericFileInput)"
         @click="$refs.genericFileInput.click()"
         class="w-full p-4 sm:p-5 rounded-xl sm:rounded-2xl border-2 border-dashed transition-all duration-200 relative flex flex-col items-center justify-center cursor-pointer group select-none text-center"
         :class="isDragging ? 'border-emerald-500 bg-emerald-50/70 scale-[0.99] ring-4 ring-emerald-500/10' : '{{ $upload ? 'border-emerald-500 bg-emerald-50/20' : 'border-slate-200/90 bg-slate-50/60 hover:bg-slate-100/70 hover:border-emerald-400/80' }}'"
@@ -60,7 +82,7 @@
         id="{{ $inputId }}" 
         type="file" 
         accept="{{ $accept }}" 
-        @change="handleFiles($event.target.files)"
+        @change="handleFiles($event.target.files, $event.target)"
         class="hidden"
     >
 
@@ -75,6 +97,19 @@
             </button>
         </div>
     @endif
+
+    {{-- Penolakan ukuran dihitung di browser, jadi tidak lewat error bag Livewire:
+         elemennya selalu dirender lalu ditampilkan dengan x-show agar ikon lucide sempat
+         diganti dan pesan tidak hilang saat komponen di-morph. --}}
+    <div
+        x-show="penolakanUkuran"
+        x-transition.opacity
+        class="text-xs text-rose-600 font-bold flex items-center gap-1"
+        style="display: none;"
+    >
+        <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
+        <span x-text="penolakanUkuran"></span>
+    </div>
 
     @error($name)
         <span class="text-xs text-rose-600 block font-bold flex items-center gap-1">

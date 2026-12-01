@@ -8,6 +8,7 @@ use App\Models\Kormi\EventJadwal;
 use App\Models\Kormi\Inorga;
 use App\Models\Kormi\KategoriEvent;
 use App\Services\StorageService;
+use App\Support\PenolakanUnggahanStaging;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -249,6 +250,27 @@ class EventKelola extends Component
         if (!$this->editEventId) {
             $this->slug = Str::slug($this->judul_event);
         }
+    }
+
+    /**
+     * Alasan penolakan langkah staging (berkas dikirim ke endpoint unggahan Livewire) dalam
+     * bahasa Indonesia. Menimpa WithFileUploads::_uploadErrored, yang tanpa ini memunculkan
+     * kalimat validator "The uploadJuknis field must not be greater than 51200 kilobytes."
+     * di blok @error milik x-form.file-upload.
+     *
+     * Batas yang disebut mengikuti kebijakan README per properti (banner 10 MB, logo 5 MB,
+     * dokumen juknis 50 MB), bukan sekadar plafon staging, supaya pengguna tidak disuruh
+     * "perkecil sampai 50 MB" untuk berkas banner yang memang dibatasi 10 MB.
+     */
+    public function _uploadErrored($name, $errorsInJson, $isMultiple): void
+    {
+        $plafonMB = match ($name) {
+            'uploadBanner' => 10,
+            'uploadLogo'   => 5,
+            default        => null,
+        };
+
+        $this->addError($name, PenolakanUnggahanStaging::pesan($errorsInJson, $plafonMB));
     }
 
     public function kembaliKeTabel(): void

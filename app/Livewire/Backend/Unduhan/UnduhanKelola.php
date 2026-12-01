@@ -6,6 +6,7 @@ use App\Models\Content\KategoriUnduhan;
 use App\Models\Core\Pengguna;
 use App\Models\Content\Unduhan;
 use App\Services\StorageService;
+use App\Support\PenolakanUnggahanStaging;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -64,14 +65,49 @@ class UnduhanKelola extends Component
         return $rules;
     }
 
-    protected $messages = [
-        'judul_dokumen.required'  => 'Judul dokumen wajib diisi.',
-        'kategori_id.required'    => 'Kategori wajib dipilih.',
-        'uploadBerkas.required'   => 'File dokumen wajib diunggah untuk data baru.',
-        'uploadBerkas.file'       => 'Harus berupa file.',
-        'uploadBerkas.mimes'      => 'Format file harus: pdf, doc, docx, xls, xlsx, pptx, atau zip. Format rar tidak didukung — kemas ulang menjadi zip.',
-        'uploadBerkas.max'        => 'Ukuran file maksimal 50 MB.',
-    ];
+    /**
+     * Pesan validasi. Sengaja method, bukan property: Livewire membaca messages() lebih
+     * dulu (HandlesValidation::providedOrGlobalRulesMessagesAndAttributes) sehingga pesan
+     * "format ditolak" bisa menyebut ekstensi yang benar-benar diunggah. Sebelumnya kalimat
+     * ini keras mengomel soal RAR untuk semua kegagalan, jadi unggahan .ppt disalahkan
+     * sebagai .rar.
+     */
+    protected function messages(): array
+    {
+        return [
+            'judul_dokumen.required'  => 'Judul dokumen wajib diisi.',
+            'kategori_id.required'    => 'Kategori wajib dipilih.',
+            'uploadBerkas.required'   => 'File dokumen wajib diunggah untuk data baru.',
+            'uploadBerkas.file'       => 'Harus berupa file.',
+            'uploadBerkas.mimes'      => $this->pesanFormatDokumen(),
+            'uploadBerkas.max'        => 'Ukuran file maksimal 50 MB.',
+        ];
+    }
+
+    /**
+     * Kalimat penolakan memakai nama berkas yang sedang dipilih pengguna.
+     */
+    protected function pesanFormatDokumen(): string
+    {
+        $ekstensi = $this->uploadBerkas
+            ? (string) $this->uploadBerkas->getClientOriginalExtension()
+            : '';
+
+        return app(StorageService::class)->pesanDokumenDitolak('', $ekstensi);
+    }
+
+    /**
+     * Alasan penolakan langkah staging (berkas > 50 MB) dalam bahasa Indonesia.
+     *
+     * Method ini sengaja menimpa WithFileUploads::_uploadErrored: tanpa override, pesan yang
+     * muncul di blok @error('uploadBerkas') adalah kalimat validator bahasa Inggris yang
+     * menyebut nama properti ("The uploadBerkas field must not be greater than 51200
+     * kilobytes."). Kuncinya tetap nama properti, jadi pesan masih terlihat di formulir.
+     */
+    public function _uploadErrored($name, $errorsInJson, $isMultiple): void
+    {
+        $this->addError($name, PenolakanUnggahanStaging::pesan($errorsInJson));
+    }
 
     public function mount(): void
     {

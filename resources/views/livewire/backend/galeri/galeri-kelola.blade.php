@@ -1098,7 +1098,15 @@
                                         <div class="grid grid-cols-4 sm:grid-cols-5 gap-2 max-h-48 overflow-y-auto p-1.5 bg-slate-50 rounded-2xl border border-slate-100">
                                             @foreach($uploadAlbumBulkFoto as $idx => $photo)
                                                 <div class="relative group aspect-square rounded-xl overflow-hidden border border-slate-200 bg-white">
-                                                    <img src="{{ $photo->temporaryUrl() }}" class="w-full h-full object-cover" alt="Foto">
+                                                    @php($pratinjauAlbumBulk = \App\Support\PratinjauUnggahan::url($photo))
+                                                    @if($pratinjauAlbumBulk)
+                                                        <img src="{{ $pratinjauAlbumBulk }}" class="w-full h-full object-cover" alt="Foto">
+                                                    @else
+                                                        <div class="w-full h-full flex flex-col items-center justify-center gap-1 px-1 text-center bg-slate-50" title="{{ \App\Support\PratinjauUnggahan::nama($photo) }}">
+                                                            <i data-lucide="file" class="w-4 h-4 text-slate-300"></i>
+                                                            <span class="text-[9px] font-bold text-slate-500 leading-tight break-all">{{ \App\Support\PratinjauUnggahan::nama($photo) }}</span>
+                                                        </div>
+                                                    @endif
                                                     <button 
                                                         type="button" 
                                                         wire:click="hapusFileAlbumBulkUpload({{ $idx }})" 
@@ -1328,7 +1336,15 @@
                                         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-96 overflow-y-auto p-2 bg-slate-50/80 rounded-2xl border border-slate-100">
                                             @foreach($uploadBulkFoto as $idx => $photo)
                                                 <div class="relative group aspect-square rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
-                                                    <img src="{{ $photo->temporaryUrl() }}" class="w-full h-full object-cover" alt="Preview">
+                                                    @php($pratinjauBulkFoto = \App\Support\PratinjauUnggahan::url($photo))
+                                                    @if($pratinjauBulkFoto)
+                                                        <img src="{{ $pratinjauBulkFoto }}" class="w-full h-full object-cover" alt="Preview">
+                                                    @else
+                                                        <div class="w-full h-full flex flex-col items-center justify-center gap-1 px-1 text-center bg-slate-50" title="{{ \App\Support\PratinjauUnggahan::nama($photo) }}">
+                                                            <i data-lucide="file" class="w-4 h-4 text-slate-300"></i>
+                                                            <span class="text-[9px] font-bold text-slate-500 leading-tight break-all">{{ \App\Support\PratinjauUnggahan::nama($photo) }}</span>
+                                                        </div>
+                                                    @endif
                                                     <div class="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-2">
                                                         <button 
                                                             type="button" 

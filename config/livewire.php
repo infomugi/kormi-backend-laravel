@@ -65,13 +65,25 @@ return [
 
     'temporary_file_upload' => [
         'disk' => 'local',        // Diarahkan ke local storage server agar upload sementara tidak terkena S3 CORS
-        'rules' => null,       // Example: ['file', 'mimes:png,jpg']  | Default: ['required', 'file', 'max:12288'] (12MB)
+        // Plafon staging harus SAMA BESAR atau lebih besar dari aturan menu, kalau tidak
+        // berkas ditolak di langkah staging sebelum komponen sempat memvalidasi. Default
+        // Livewire ['required','file','max:12288'] (FileUploadConfiguration::rules()) memotong
+        // semua berkas > 12 MB, padahal /admin/undangan dan Juknis Cabang mengizinkan 50 MB
+        // (UnduhanKelola::rules() max:51200, EventKelola::simpanCabang() max:51200) dan UI-nya
+        // menulis "Maksimal 50 MB". Angka 51200 = 50 MB, bukan plafon baru: ia hanya berhenti
+        // mendahului aturan menu. Batas sistem di atasnya tetap 100 MB (nginx
+        // client_max_body_size, upload_max_filesize, post_max_size).
+        'rules' => ['required', 'file', 'max:51200'], // Example: ['file', 'mimes:png,jpg']  | Default: ['required', 'file', 'max:12288'] (12MB)
         'directory' => null,   // Example: 'tmp'                      | Default: 'livewire-tmp'
         'middleware' => null,  // Example: 'throttle:5,1'             | Default: 'throttle:60,1'
         'preview_mimes' => [   // Supported file types for temporary pre-signed file URLs...
             'png', 'gif', 'bmp', 'svg', 'wav', 'mp4',
             'mov', 'avi', 'wmv', 'mp3', 'm4a',
             'jpg', 'jpeg', 'mpga', 'webp', 'wma',
+            // Favicon .ico boleh diunggah di /admin/pengaturan. Tanpa entri ini
+            // TemporaryUploadedFile::previewUrl() melempar FileNotPreviewableException
+            // sehingga blade yang memanggil temporaryUrl() langsung 500.
+            'ico',
         ],
         'max_upload_time' => 5, // Max duration (in minutes) before an upload is invalidated...
         'cleanup' => true, // Should cleanup temporary uploads older than 24 hrs...

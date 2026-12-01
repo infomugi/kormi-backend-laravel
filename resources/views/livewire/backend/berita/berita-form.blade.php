@@ -588,8 +588,20 @@
 
                             <!-- Thumbnail Preview in Article -->
                             <div class="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-2xs">
-                                @if($uploadGambar)
-                                    <img src="{{ $uploadGambar->temporaryUrl() }}" class="w-full h-44 sm:h-64 object-cover" alt="Pratinjau Foto">
+                                @php
+                                    // Pratinjau harus aman untuk format di luar preview_mimes.
+                                    $pratinjauFotoBerita = \App\Support\PratinjauUnggahan::url($uploadGambar);
+                                @endphp
+                                @if($pratinjauFotoBerita)
+                                    <img src="{{ $pratinjauFotoBerita }}" class="w-full h-44 sm:h-64 object-cover" alt="Pratinjau Foto">
+                                @elseif($uploadGambar)
+                                    <div class="h-44 sm:h-64 bg-slate-100 flex flex-col items-center justify-center text-slate-500 gap-1 px-4 text-center">
+                                        <i data-lucide="file" class="w-6 h-6 text-slate-300"></i>
+                                        <span class="text-[11px] font-bold break-all">{{ \App\Support\PratinjauUnggahan::nama($uploadGambar) }}</span>
+                                        @if($ukuran = \App\Support\PratinjauUnggahan::ukuran($uploadGambar))
+                                            <span class="text-[10px] text-slate-400">{{ $ukuran }} • pratinjau tidak tersedia</span>
+                                        @endif
+                                    </div>
                                 @elseif(($prevUrl = app(\App\Services\StorageService::class)->getTemporaryUrl($gambar_utama)))
                                     <img src="{{ $prevUrl }}" class="w-full h-44 sm:h-64 object-cover" alt="Foto Berita">
                                 @else
