@@ -1,4 +1,4 @@
-# Uji Pasca-Redeploy — RC-1 (nginx spool) & RC-2 (endpoint MinIO)
+# Uji Pasca-Redeploy — RC-1 (nginx spool), RC-2 (endpoint MinIO), RC-3 (plafon PHP)
 
 Dokumen ini adalah prosedur acceptance yang dijalankan **setelah** perubahan di
 `Dockerfile` + `docker/nginx.conf` (commit `2a29f06`, `bea99f3`) dan perubahan env Coolify
@@ -35,6 +35,11 @@ SITE=https://kormibdg.id
 ---
 
 ## 0. Baseline pra-redeploy (terukur 2026-12-02, Test Engineer)
+
+> **[LABEL]** Tabel di bawah ini baseline **SEBELUM** RC-1 (spool nginx) dan RC-3 (plafon PHP)
+> ter-deploy. Ukuran ulang setelah keduanya terpasang ada di **§0.7**: RC-1 dan RC-3 terbukti
+> **sudah tidak aktif** di produksi, jadi langkah §3 dan §2 berubah status dari "perbaiki" menjadi
+> "konfirmasi saja".
 
 Diukur tanpa kredensial dan tanpa login, terhadap `POST /livewire-44d09c13/update`
 (JSON, tanpa `_token`, tanpa cookie sesi) dan `POST /livewire-44d09c13/upload-file` (multipart).
@@ -88,6 +93,41 @@ Kesimpulan baseline:
 
 ---
 
+### 0.7 Ukuran ulang setelah RC-1 + RC-3 ter-deploy (2026-12-02 ~19:44–19:50 UTC, Project manager)
+
+Metode: `curl --data-binary @file` dan `-F` terhadap endpoint Livewire produksi, tanpa login,
+tanpa kredensial, tanpa menulis objek bucket.
+
+| Ukuran body | Content-Type | Status | Yang membalas |
+|---|---|---|---|
+| 13.700.000 B | multipart | **419** | Laravel (`Page Expired`) — ambang lama 13.631.488 B **hilang** |
+| 20.000.000 B | multipart | **419** | Laravel |
+| 52.428.800 B (tepat 50 MiB) | multipart | **419**, body 6.609 B `Page Expired`, `set-cookie: laravel_session` ada | Laravel (RC-3 tercapai: request sampai ke aplikasi) |
+| 66.000.000 B | urlencoded | **419** normal | Laravel |
+| 67.200.000 B | urlencoded | **HTTP 200** + body 153 B `Fatal error: Allowed memory size of 268435456 bytes exhausted (tried to allocate 67203072 bytes)` | PHP langsung (tanpa `cache-control: no-cache, private`) |
+| 105.000.000 B | urlencoded | **413** body 176 B `<title>413 Request Entity Too Large</title>` | nginx (`client_max_body_size 100M`) |
+| — | `POST /livewire-44d09c13/js/nope.js` | **405** body **258.897 B**, 32 frame `vendor/` | Laravel dengan `APP_DEBUG` masih **true** |
+
+Kesimpulan ukuran ulang:
+
+1. **RC-1 sudah tidak aktif.** Tidak ada satu pun ukuran yang menghasilkan halaman error nginx
+   (500/170 B) lagi; body besar menembus nginx sampai ambang 100M-nya.
+2. **RC-3 sudah tidak aktif untuk multipart.** Gerbang pindah dari 13.631.488 B ke ~67,1 MB
+   (= 64 × 1048576), persis `post_max_size = 64M` pada `public/.user.ini`. Aturan menu 50 MB
+   sekarang benar-benar sampai ke validator.
+3. **Temuan baru: tebing body non-multipart.** urlencoded/JSON di-parse PHP **di dalam memori**,
+   jadi sebelum `ValidatePostSize` sempat membalas 413, `memory_limit` 256M habis dan fatal-nya
+   dikirim ke klien sebagai **HTTP 200** + 153 B. Ini bukan "aplikasi menolak dengan cara salah":
+   worker PHP mati saat membaca body, jadi Laravel tidak pernah ikut menjawab. Harness §2.2
+   menunjukkan penyebabnya — pada fase baca-body yang dipakai adalah `post_max_size` **global**
+   (conf.d 100M), bukan 64M dari `public/.user.ini`, dan memori habis pada ±1/4 `memory_limit`.
+   Obat yang dipasang: `display_errors = 0` + `log_errors = 1` di `public/.user.ini` (§2, §2.2) —
+   menutup bocoran `memory_limit` + path absolut, tapi balasannya menjadi 502 nginx.
+4. **`APP_DEBUG` masih true** di produksi (baris 405 di atas) dan itu tidak bisa ditutup dari
+   `public/.user.ini` — nilainya datang dari environment Coolify.
+
+---
+
 ## 1. RC-2 — urutan perubahan env Coolify `[TULIS-PRODUKSI]` (config, bukan data)
 
 Lakukan berurutan; jangan simpan sebagian.
@@ -121,53 +161,156 @@ Lakukan berurutan; jangan simpan sebagian.
 4. Tekan **Redeploy** (bukan hanya Restart, supaya image dari commit terbaru benar-benar dipakai).
 5. Setelah container naik, lanjut ke bagian 2 dan 3 **sebelum** melakukan unggah nyata.
 
-## 2. RC-3 — plafon PHP (harus dibereskan sebelum uji 50 MB bisa lulus) `[TULIS-PRODUKSI]`
+## 2. RC-3 — plafon PHP (sudah terpasang; bagian ini sekarang untuk konfirmasi) `[BACA]`
 
 `public/.user.ini` (ter-commit) menimpa `conf.d/custom.ini` karena PHP-FPM memakai `.user.ini`
-per direktori, dan script yang dieksekusi ada di `public/`.
+per direktori, dan skrip yang dieksekusi ada di `public/`.
 
-- Opsi A (DISSETUJUI, sudah dikerjakan RC-3): `public/.user.ini` dinaikkan menjadi
+- Opsi A (DISSETUJUI, sudah dikerjakan RC-3): `public/.user.ini` berisi
   `upload_max_filesize = 60M`, `post_max_size = 64M`, `memory_limit = 256M`,
-  `max_execution_time = 300`, `max_input_time = 300`. Angka 64M (bukan 65M) adalah keputusan
-  manajer proyek; yang penting rantai tetap naik: 50 MB < 60 MB < 64 MB < 100 MB
-  (`client_max_body_size`). Regresi dijaga `tests/Unit/PlafonTransportPhpUnggahanTest.php`.
+  `max_execution_time = 300`, `max_input_time = 300`, **`display_errors = 0`**, **`log_errors = 1`**.
+  Angka 64M (bukan 65M) adalah keputusan manajer proyek; yang penting rantai tetap naik:
+  50 MB < 60 MB < 64 MB < 100 MB (`client_max_body_size`). Regresi dijaga
+  `tests/Unit/PlafonTransportPhpUnggahanTest.php` (sumber angkanya dibaca dari `app/**`,
+  `routes/**`, `config/livewire.php`, `docker/nginx.conf`, `Dockerfile`).
 - Opsi B (DITOLAK): hapus `public/.user.ini` sehingga `conf.d` (100M) berlaku. Tidak dipilih karena
   `conf.d` tidak dipakai jalur non-Docker dan kehilangan jendela penolakan sisi aplikasi.
 
-`[BACA]` Konfirmasi nilai yang berlaku dari dalam container (nilai benar = `60M | 64M | 300`):
+`[BACA]` Konfirmasi isi file yang terpasang di container:
 
 ```bash
 docker exec -i "$CTN" sh -c 'sed -n "/^;/d;/^$/d;p" /var/www/html/public/.user.ini'
-docker exec -i "$CTN" sh -c 'php -r "echo ini_get(\"upload_max_filesize\"),\" | \",ini_get(\"post_max_size\"),\"\n\";"'
-ls -l public/.user.ini
+# harapan tepat: 60M / 64M / 256M / 300 / 300 / 0 / 1
+docker exec -i "$CTN" sh -c 'ls -l /var/www/html/public/.user.ini'
+# JANGAN mengonfirmasi plafon dengan php -r / php -i dari docker exec: itu SAPI cli, yang hanya
+# melihat conf.d/custom.ini (100M) dan tidak pernah membaca .user.ini. Lihat perangkap no. 1.
 ```
 
-`[!]` Perangkap: `php -r` berjalan pada **SAPI cli**, dan cli **tidak membaca `.user.ini`** (terukur:
-CLI host memberi `2M | 8M`, `php artisan serve` memberi nilai default php.ini, walaupun file ini ada).
-Jadi baris `php -r` hanya membuktikan `conf.d/custom.ini` terpasang (100M/100M) — **bukan** bukti plafon
-FPM = 60M/64M. Plafon yang benar-benar berlaku hanya terbukti lewat request HTTP.
+`[!]` Perangkap yang sudah terbukti membuat uji salah simpul:
 
-`[UJI-BUKTI]` Pembeda ambang transport, tanpa login dan tanpa menulis objek (POST body sampah ke halaman
-login; `419` = body lolos ke aplikasi lalu ditolak CSRF, `413` = ditolak sebelum aplikasi):
+1. **CLI tidak membaca `.user.ini`.** `php -r` dan `php artisan ...` berjalan pada SAPI `cli`;
+   `php artisan serve` memakai SAPI `cli-server`; **Laravel Herd** juga tidak membacanya (nginx Herd
+   mengirim `SCRIPT_FILENAME` ke `server.php` bawaannya sendiri). Terukur: CLI host memberi
+   `2M | 8M` dan `display_errors` bawaan, walaupun file ini ada. Jadi nilai dari CLI **bukan** bukti
+   plafon FPM — QA lokal bisa false-PASS sekaligus false-FAIL. Bukti plafon hanya sah dari request
+   HTTP di container produksi (atau php-fpm yang menyorot direktori `public/`).
+2. **`user_ini.cache_ttl` = 300 detik.** Worker FPM menyimpan hasil parse file lama sampai TTL lewat
+   atau pool di-reload. Kalau hasil uji pertama masih angka lama, tunggu 5 menit / restart container
+   sebelum menyimpulkan.
+
+`[UJI-BUKTI]` Pembeda ambang transport lewat HTTP, tanpa login dan tanpa menulis objek. Endpointnya
+**`POST $SITE/$PREFIX/update`** (bukan `/backend/login` — rute itu tidak ada; prefix admin adalah
+`/admin`, lihat §5.8):
 
 ```bash
-for N in 20000000 60000000 68000000 105000000; do
-  printf '%10s -> ' "$N"
-  curl -s -o /dev/null -D /tmp/h.txt -X POST "https://kormibdg.id/backend/login" \
-    --data-binary "$(head -c "$N" /dev/zero | tr '\0' 'a')" \
-    -H 'Content-Type: application/x-www-form-urlencoded' -w '%{http_code} %{content_type}\n'
-  grep -ci 'set-cookie' /tmp/h.txt
+PREFIX=$(curl -s "$SITE/" | grep -o -E 'livewire-[0-9a-f]{8}' | sort -u | head -1)
+test -n "$PREFIX" || { echo "prefix Livewire tidak ditemukan"; exit 1; }
+
+# PENTING: tulis file dulu. --data-binary "$(...)" TIDAK akan jalan: satu argumen
+# execve dibatasi MAX_ARG_STRLEN Linux = 131072 byte (getconf ARG_MAX di host uji
+# saya = 1048576, dan itu batas total environ+argv, bukan batas satu argumen).
+# Argumen puluhan megabyte membuat curl tidak dieksekusi sama sekali (E2BIG dari
+# shell), jadi uji versi lama menghasilkan "tidak ada output" — bukan 413/419.
+head -c 60000000 /dev/zero | tr '\0' 'a' > /tmp/qa-pad.bin   # 60 MB
+ls -l /tmp/qa-pad.bin                                        # gate: harus 60000000
+
+for N in 20 60 67 105; do
+  head -c $((N * 1000000)) /dev/zero | tr '\0' 'a' > /tmp/qa-pad-$N.bin
+  printf '%4d MB -> ' "$N"
+  curl -s -o /tmp/b-$N.html -D /tmp/h-$N.txt -X POST "$SITE/$PREFIX/update" \
+    --data-binary "@/tmp/qa-pad-$N.bin" \
+    -H 'Content-Type: application/x-www-form-urlencoded' -w '%{http_code} %{content_type} %{size_download}\n'
 done
+rm -f /tmp/qa-pad*.bin /tmp/b-*.html /tmp/h-*.txt
 ```
 
-Setelah RC-3 yang benar: `20.000.000` dan `60.000.000` → **419** (lolos transport); `68.000.000` →
-**413 dengan `Set-Cookie`** (Laravel `ValidatePostSize`, ambang 64 × 1048576 = 67.108.864 byte);
-`105.000.000` → **413 tanpa `Set-Cookie`** dan body ±170 byte (nginx, `client_max_body_size 100M`).
-Sebelum RC-3 ambang 413 aplikasi ada di 13.631.488 byte.
+Diferensiasi **berdasarkan body, bukan header cookie**. `ValidatePostSize` adalah middleware global
+(`Illuminate/Foundation/Configuration/Middleware.php:459`) sehingga `StartSession` dan
+`AddQueuedCookiesToResponse` (grup `web`, baris 486-487) **belum berjalan** saat ia melempar —
+413 buatan Laravel juga **tidak** membawa `Set-Cookie`. Pembeda yang benar:
 
-Catatan: perubahan pada `.user.ini` yang sudah berjalan punya cache `user_ini.cache_ttl` (bawaan
-300 detik) — setelah redeploy biasanya bersih, tapi bila hasil uji lama muncul, tunggu 5 menit
-atau restart container.
+| Yang membalas | Ciri body |
+|---|---|
+| nginx (`client_max_body_size 100M`) | ±170-176 B, `<title>413 Request Entity Too Large</title>`, ada `<center>nginx</center>` |
+| Laravel (`PostTooLargeException`) | halaman error aplikasi (ribuan byte, `Symfony/Laravel`, bukan template nginx) |
+| PHP langsung (tebing memori urlencoded) | **HTTP 200** + ±153 B `Fatal error: Allowed memory size ... exhausted`, TANPA `cache-control: no-cache, private` |
+
+Yang diharapkan setelah RC-3 + `display_errors = 0`:
+
+- `20 MB` dan `60 MB` → **419** halaman `Page Expired` Laravel (body lolos transport).
+- `105 MB` → **413** halaman nginx.
+- `67 MB` urlencoded → **tidak lagi** membocorkan teks `Fatal error`. Hasil terukur harness (§2.2):
+  status berubah menjadi **HTTP 502 halaman nginx** (bukan 200), body tanpa `Allowed memory size`
+  dan tanpa path absolut; pesannya pindah ke log stderr FPM → `docker logs "$CTN"`.
+- Untuk multipart, `68.000.000` B seharusnya **413 halaman Laravel** (ambang 64 × 1048576 =
+  67.108.864 B). Catatan: pada urlencoded di produksi 413 Laravel bahkan tidak muncul — yang muncul
+  HTTP 200 + fatal memori (butir ke-3), karena PHP kehabisan `memory_limit` lebih dulu.
+- Sebelum RC-3, ambang 413 aplikasi ada di 13.631.488 B (terukur).
+
+Bukti `display_errors` **sudah dikerjakan di harness lokal** (§2.2), jadi §2 tidak lagi menyuruh
+mengulanginya di container. Yang tersisa untuk produksi cuma konfirmasi satu baris: body urlencoded
+kebesaran tidak lagi memuat teks `Fatal error` dan pesannya muncul di `docker logs "$CTN"`.
+
+Catatan tambahan yang harus dibaca sebelum menyalahkan `.user.ini`: `max_execution_time` pada Linux
+adalah **waktu CPU** (`setitimer(ITIMER_PROF)`, `Zend/zend_execute_API.c` PHP-8.2:1559-1566), bukan
+wall-clock; pemotong wall-clock di stack ini `fastcgi_read_timeout 300` (`docker/nginx.conf:115`).
+Unggahan lambat juga tidak dipotong `max_input_time` karena nginx men-buffer body penuh lebih dulu
+(`fastcgi_request_buffering` default on).
+
+## 2.1 Tebing unggah multi-berkas (dokumentasi, belum ada keputusan)
+
+Livewire v4 mengumpulkan **semua** berkas satu properti dalam **satu** POST
+(`vendor/livewire/livewire/dist/livewire.js:751` `uploadMultiple` → `:776` `handleSignedUrl`,
+`formData.append("files[]", file)` per berkas). Artinya `post_max_size = 64M` adalah plafon
+**agregat**, bukan per berkas. Contoh nyata: Galeri `uploadBulkFoto.*` `max:10240` tanpa batas jumlah
+(`app/Livewire/Backend/Galeri/GaleriKelola.php:92` dan `:105`) → 7 berkas 10 MB ≈ 73,4 MB body sudah
+melewati `upload_max_filesize` dan dijawab 413 walau tiap berkas sendiri sah. Komponen Galeri
+**sengaja tidak diubah**; batas jumlah berkas diputuskan kemudian. Uji: **U-GALERI-BULK-7X10MB** (§5.9).
+
+## 2.2 Bukti harness lokal untuk `display_errors` dan tebing urlencoded (sudah dikerjakan)
+
+Tidak perlu diulang di container. Harness: `php-fpm 8.2.29` (Homebrew, SAPI fpm — **bukan**
+cli-server) + `nginx 1.31.10`, root direktori berisi `index.php` yang memetakan `ini_get()` dan
+`.user.ini` persis pola produksi. Pool FPM menyetel `php_value[post_max_size] = 100M` dan
+`php_value[memory_limit] = 48M` (analog `Dockerfile:85-90` conf.d/custom.ini), `.user.ini`
+`upload_max_filesize = 60M`, `post_max_size = 64M`, `log_errors = 1`. FPM di-restart tiap seri
+supaya `user_ini.cache_ttl` 300 detik tidak ikut bermain. Request dibangun di memori (tanpa file
+besar di disk), content-type urlencoded satu parameter raksasa dan multipart satu berkas.
+
+| Kondisi | Hasil terukur |
+|---|---|
+| GET kecil (konfirmasi `.user.ini` terbaca FPM) | `post_max_size=64M memory_limit=... display_errors=...` = nilai file, **bukan** nilai pool |
+| `display_errors = 1`, urlencoded 45.000.008 B | **HTTP 200**, body **152 B** `Fatal error: Allowed memory size of 50331648 bytes exhausted (tried to allocate 45999993 bytes) in Unknown on line 0` — signature identik dengan produksi (153 B) |
+| `display_errors = 0`, body sama | **HTTP 502** halaman nginx (±158 B), **tidak ada** teks fatal di response; pesan yang sama tetap tertulis di log stderr FPM |
+| Uji urutan: pool `php_value[display_errors]=0` + `.user.ini = 1` | fatal **tetap bocor** → file per-direktori yang memutuskan, dan ia **sudah aktif** saat fatal dirender |
+| multipart 70.000.000 B (`.user.ini` 64M, pool 100M) | ditolak PHP: `POST Content-Length of 70000128 bytes exceeds the limit of 67108864 bytes` → ambalnya **nilai `.user.ini`** |
+| urlencoded 70.000.000 B (satu worker, setelah GET dump) | **tidak ditolak**, body di-parse → fatal memori → ambalnya **nilai pool/conf.d**, bukan `.user.ini` |
+| urlencoded 30.000.000 B dengan `.user.ini` 20M, pool 100M | tetap di-parse (bukti pengulangan baris sebelumnya) |
+| multipart 30.000.000 B dengan `.user.ini` 20M | ditolak pada ambal `20971520` |
+| urlencoded 105.000.000 B | **HTTP 413** dari nginx `client_max_body_size 100M`, tanpa pesan PHP |
+| ambang memori, `memory_limit = 48M` | 11.000.000 B lolos; 12.000.000 B fatal → amplifikasi **4,2–4,6×**; produksi 66 MB lolos / 67,2 MB fatal pada 256M → **4,0×** |
+
+Tiga kesimpulan yang mengubah cara membaca runbook:
+
+1. **`display_errors = 0` benar-benar menutup kebocoran** (butir 2), tapi hasilnya **502 nginx**,
+   bukan 413 berpesan Indonesia. Klien tidak tahu apa yang salah; operator harus melihat
+   `docker logs`.
+2. **`post_max_size` di `.user.ini` tidak menjadi gerbang body non-multipart.** Yang berlaku pada
+   fase baca-body adalah nilai global (`Dockerfile:87` conf.d `post_max_size = 100M`), jadi tebing
+   urlencoded/JSON ditentukan oleh `memory_limit` (~1/4-nya) dan `client_max_body_size` nginx.
+   Kalau ingin 413 rapi untuk jalur itu, nilai conf.d yang harus ≤ 64M — **di luar izin tugas ini**
+   (`Dockerfile` tidak boleh disentuh), jadi keputusan untuk Project manager.
+3. Body non-multipart yang aman dengan `memory_limit = 256M` adalah **± 60 MB** (256/4,2); di atas
+   itu request mati di tengah jalan apa pun isi `public/.user.ini`. Catatan: transport update
+   Livewire adalah **JSON** (`vendor/livewire/livewire/dist/livewire.js:6338-6341`,
+   `body: JSON.stringify(...)`, `Content-type: application/json`), jadi jalur ini nyata — tapi
+   angka tebing untuk JSON **belum saya ukur** (yang terukur hanya urlencoded), dan fatal JSON
+   terjadi di dalam skrip sehingga balasannya kemungkinan 500/`error_internal`, bukan 502. Uji
+   lanjutan: `POST $SITE/$PREFIX/update` dengan `Content-type: application/json` dan body
+   `{"digest":"","payload":"<60 MB>"} `→ catat status + apakah teks fatal bocor.
+
+Harness sudah dihancurkan (`/tmp/harness-r9` dihapus, tidak ada berkas besar tertinggal).
+
 
 ## 3. RC-1 — diagnostik in-container: bedakan sebab gagal tulis spool
 
@@ -321,21 +464,71 @@ Ketentuan untuk semua kasus:
    dengan `Content-Length` yang sama.
 
 ### 5.4 U-UNDUHAN-50MB `[TULIS-PRODUKSI]`
-1. Berkas uji: `dd if=/dev/urandom of=/tmp/qa-unduhan-50mb.zip bs=1048576 count=50`
-   (ZIP/PDF diizinkan aturan `mimes:pdf,doc,docx,xls,xlsx,pptx,zip`).
+1. **Fixture harus berkas SAH, bukan random bytes.** `dd if=/dev/urandom` diberi nama `.pdf`/`.zip`
+   tetap ditolak validator `mimes:` lebih dulu (Laravel melakukan sniffing → `application/octet-stream`),
+   jadi uji 50 MB Anda tidak pernah menguji transport sama sekali. Resep yang sudah diverifikasi:
+
+   ```bash
+   f=/tmp/qa-unduhan-50mb.zip
+   printf 'PK\x03\x04' > "$f"
+   head -c 52428792 /dev/zero | tr '\0' 'x' >> "$f"
+   printf 'PK\x05\x06' >> "$f"
+   ls -l "$f" | awk '{print "ukuran:", $5}'   # gate: WAJIB 52428800
+   file "$f"                                  # gate: "Zip archive data ...", BUKAN "data"
+   ```
+
+   Versi PDF (untuk `mimes:pdf` di 5.5):
+
+   ```bash
+   g=/tmp/qa-juknis-50mb.pdf
+   printf '%%PDF-1.4\n' > "$g"
+   head -c 52428785 /dev/zero | tr '\0' '0' >> "$g"
+   printf '\n%%EOF\n' >> "$g"
+   ls -l "$g" | awk '{print "ukuran:", $5}'   # gate: WAJIB 52428800
+   file "$g"                                   # gate: "PDF document, version 1.4"
+   ```
+
+   Kedua resep di atas **saya jalankan dan ukur** (2026-12-02, host): keduanya menghasilkan
+   `52428800` byte persis, `file` melaporkan `PDF document, version 1.4` / `Zip archive data`,
+   dan `finfo(FILEINFO_MIME_TYPE)` = `application/pdf` / `application/zip` → lolos `mimes:`
+   maupun `max:51200`. Angka padding sebelumnya (52428796 dan 52428791) menghasilkan
+   **52.428.804 B** dan **52.428.806 B**: lebih besar dari `max:51200` (52.428.800 B), jadi
+   uji 50 MB akan langsung dijawab "maksimal 50 MB" dan disalah-artikan sebagai RC-3 aktif.
+   Gate `ls -l` di atas ada supaya kesalahan itu tidak bisa lolos diam-diam.
+
+   `52428800 B = 50 MiB` persis, sama dengan aturan `max:51200` (KB). Kalau `file` masih bilang
+   "data", fixture-nya salah — perbaiki dulu, jangan lanjut.
 2. `/admin/unduhan` → judul `qa-unduhan-50mb` → unggah → simpan.
 3. Gagal dengan **RC-3 aktif** bila: HTTP 200 + halaman HTML error, atau 413 "PostTooLarge",
    atau pesan "Berkas gagal disimpan ke penyimpanan …". **Ini bukan RC-1** — RC-1 menolak di
-   nginx sebelum PHP; RC-3 menolak di PHP.
+   nginx sebelum PHP; RC-3 menolak di PHP. (Terukur 2026-12-02: multipart 52.428.800 B sudah
+   **lolos** transport dan dijawab 419/validator, jadi kedua RC sudah mati.)
 4. Sukses hanya bila: baris unduhan tampil, ukuran ~50 MB, tombol unduh mengembalikan 50 MB utuh
    (checksum sama, bagian 5.7).
 
 ### 5.5 U-JUKNIS-50MB `[TULIS-PRODUKSI]`
-1. `/admin/event` → pilih event → cabang → unggah **Juknis** `qa-juknis-50mb.pdf` (50 MB,
-   `mimes:pdf,doc,docx|max:51200`).
+1. `/admin/event` → pilih event → cabang → unggah **Juknis** `qa-juknis-50mb.pdf` (50 MiB,
+   **PDF sah** dari resep 5.4, jangan `/dev/urandom`), `mimes:pdf,doc,docx|max:51200`.
 2. Sukses bila `cabang_juknis_url` terisi dan tautan juknis di halaman publik/API mengembalikan
    PDF 50 MB utuh. Pesan gagal yang sah: "Ukuran juknis maksimal 50 MB." (berarti validasi
    aplikasi bekerja); pesan RC-3 = HTTP 200 + HTML / 413.
+
+### 5.9 U-GALERI-BULK-7X10MB `[TULIS-PRODUKSI]` (tebing agregat, BUKAN kegagalan RC-1/RC-3)
+
+Livewire mengirim seluruh berkas satu properti dalam SATU POST, jadi tujuh berkas 10 MB
+(≈ 73,4 MB body) melewati `post_max_size = 64M` walau tiap berkas sah menurut `max:10240`
+lihat §2.1.
+
+1. `/admin/galeri` → pilih album → unggah massal **7 berkas JPG/PNG @ ±10 MB** dengan nama
+   `qa-galeri-10mb-1.jpg` … `qa-galeri-10mb-7.jpg`. Pakai JPEG nyata (mis. `convert -resize 4000x3000`
+   dari aset yang ada lalu atur kualitas sampai ±10 MB) supaya `image|mimes:` lolos; random bytes
+   akan ditolak sebelum transport, sama seperti kesalahan fixture di 5.4.
+2. Catat apa yang muncul: **pesan Indonesia** tentang ukuran = perilaku benar; **413 mentah nginx**
+   atau layar "sukses" tanpa foto = cacat yang sedang dicari.
+3. Ini uji **informasional**: hasilnya menjadi masukan keputusan "batas jumlah berkas per batch",
+   bukan syarat lulus RC-3. Bila ingin unggahan 7x10 MB berhasil, jalur yang tersedia adalah memilih
+   ≤ 6 berkas (≈ 60 MB) — sampai keputusan batch diambil.
+
 
 ### 5.6 U-MOBILE-DAFTAR `[TULIS-PRODUKSI]` (form tanpa berkas)
 1. `$SITE/mobile/daftar` → daftar akun `qa.uji2026@example.test` / nama `QA Uji Redeploy`.
@@ -426,27 +619,48 @@ Bersihkan hanya file **milik uji ini** (mtime terakhir + nama dari daftar di ata
 2. `/admin/event` → kosongkan juknis `qa-juknis-50mb`.
 3. `/admin/galeri` → hapus `qa-galeri-2mb`; `/admin/berita` → hapus `qa-berita-10mb`.
 4. `/admin/pengguna` → nonaktifkan/hapus `qa.uji@example.test` dan `qa.uji2026@example.test`.
-5. Verifikasi objek ikut hilang (hapus file yatim bila ada):
+5. Verifikasi objek ikut hilang. **Jangan** memakai `$d->files("qa")`: key objek selalu
+   `folder/uuid.ext` (`app/Services/StorageService.php:204` untuk gambar, `:239` untuk SVG,
+   `:470` untuk berkas), jadi tidak pernah ada prefix `qa/` dan loop itu **selalu kosong**
+   — lulus tanpa membuktikan apa pun. Yang benar: catat key tiap entri QA saat membuat barisnya
+   (kolom "Bukti objek" di §9), lalu uji per key + sensus folder nyata:
 
    ```bash
+   # Ganti daftar ini dengan key persis dari DB (folder/uuid.ext), bukan nama qa-...
    docker exec -u www-data -i "$CTN" sh -c 'php artisan tinker --execute="
      \$d = \Illuminate\Support\Facades\Storage::disk(config(\"filesystems.upload\"));
-     foreach (\$d->files(\"qa\") as \$f) { echo \"sisa: \$f\", PHP_EOL; }
-     echo \"selesai\", PHP_EOL;"'
+     foreach ([\"<key-qa-berita-10mb>\", \"<key-qa-unduhan-50mb>\", \"<key-qa-juknis-50mb>\", \"<key-qa-galeri-2mb>\"] as \$k) {
+       echo str_pad(\$k, 46), \" masih ada: \", var_export(\$d->exists(\$k), true), PHP_EOL;
+     }
+     foreach ([\"unduhan\", \"berita\", \"galeri\", \"galeri/foto\", \"dokumen\", \"gambar\"] as \$f) {
+       echo str_pad(\$f, 14), \" jumlah objek: \", count(\$d->allFiles(\$f)), PHP_EOL;
+     }"'
    ```
-6. Hapus file sementara lokal: `rm -f /tmp/qa-*.zip /tmp/qa-bukti.img`.
+
+   Lulus = semua key QA `masih ada: false`. Sensus folder hanya untuk melihat tidak ada angka
+   yang melonjak setelah uji; selisih dengan baseline dicatat, tidak otomatis dianggap sampah.
+   File yatim yang benar-benar ingin dihapus disebut namanya satu per satu — jangan hapus
+   per-folder.
+6. Hapus file sementara lokal: `rm -f /tmp/qa-*.zip /tmp/qa-*.pdf /tmp/qa-*.jpg /tmp/qa-pad*.bin /tmp/qa-pad*.json /tmp/qa-resp.html /tmp/qa-bukti.img /tmp/b-*.html /tmp/h-*.txt`.
 7. Catat di issue/tiket bahwa akun dan baris QA sudah dihapus (agar tidak dianggap data nyata).
 
 ## 8. Kriteria lulus
+
+Status per 2026-12-02 ~19:50 UTC: **RC-1 dan RC-3 sudah terukur tidak aktif di produksi**
+(§0.7), jadi butir keduanya turun menjadi "konfirmasi", dan tebing urlencoded menjadi butir baru
+yang harus dibuktikan setelah `display_errors = 0` ikut ter-deploy.
 
 | Butir | Lulus bila |
 |---|---|
 | RC-1 | 5.8: semua ukuran s.d. 10 MB → 419 (Laravel), tidak ada 500 nginx; 3.3 `1777` pada daun spool; 3.4 tidak ada errno 13 |
 | RC-2 | 4.1 `endpoint = https://bedasdataapi.bandungkab.go.id`; 5.7 signed URL host = API host dan GET mengembalikan gambar nyata (`file` = JPEG/PNG), bukan HTML |
-| RC-3 | `sed` bagian 2 menampilkan `post_max_size = 64M` (JANGAN pakai `php -r` — CLI membaca `conf.d` 100M, bukan `.user.ini`); ambang HTTP bagian `[UJI-BUKTI]`: body 60.000.000 → 419 dan 68.000.000 → 413 ber-`Set-Cookie`; U-UNDUHAN-50MB + U-JUKNIS-50MB berhasil utuh (checksum sama) |
+| RC-3 (plafon) | `sed` §2 menampilkan `post_max_size = 64M` **dan** `display_errors = 0` (JANGAN pakai `php -r`/`php -i` dari `docker exec`: SAPI cli tidak membaca `.user.ini`); **multipart 52.428.800 B → 419** (bukan 413); **urlencoded 60.000.000 B → 419**; **105.000.000 B → 413 halaman nginx** (body ±176 B `<title>413 Request Entity Too Large</title>`); U-UNDUHAN-50MB + U-JUKNIS-50MB berhasil utuh memakai **PDF/ZIP sah** (resep 5.4) dan checksum sama |
+| Tebing urlencoded | 67–68 MB urlencoded **tidak lagi** menampilkan teks `Fatal error: Allowed memory size ...` maupun path absolut (sebelum `display_errors = 0` terukur di produksi: HTTP 200 + 153 B fatal). Yang terukur di harness §2.2 sesudahnya: **HTTP 502 halaman nginx** tanpa teks fatal + pesan tetap di `docker logs "$CTN"` — jadi kode status 502 **diterima**, yang wajib hilang hanya bocorannya |
 | UI tidak False-Success | 5.4: kegagalan > plafon menampilkan pesan Indonesia, **dan** respons transport bukan `HTTP 200 + text/html` |
-| Kebersihan | 3.4/6: tidak ada errno 28; `livewire-tmp` kembali ~0 setelah pembersihan |
-| Debug off | 4.1 `app.debug = false`; `POST /livewire-<prefix>/js/x.js` → halaman error minimal, bukan ±260 KB stack trace |
+| Kebersihan | 3.4/6: tidak ada errno 28; `livewire-tmp` kembali ~0 setelah pembersihan; §7 butir 5: semua key QA `exists = false` |
+| Debug off | 4.1 `app.debug = false`; `POST /livewire-<prefix>/js/x.js` → halaman error minimal, bukan ±260 KB stack trace (terukur masih 258.897 B → **butir ini belum lulus**) |
+| Informasi (bukan lulus/gagal) | 5.9 U-GALERI-BULK-7X10MB: hasilnya dicatat sebagai masukan keputusan batas jumlah berkas per batch |
+| Keputusan (bukan lulus/gagal) | §2.2 butir 2: `post_max_size` **global** di `Dockerfile:87` (conf.d/custom.ini, 100M) yang memotong body urlencoded/JSON, bukan `public/.user.ini`. Menurunkannya ke ≤ 64M membuat jalur itu membalas 413 rapi sebagai ganti 502. Menubah `Dockerfile` di luar izin tugas RC-3 → menunggu keputusan Project manager |
 
 ## 9. Log hasil (isi saat menjalankan)
 
@@ -459,3 +673,11 @@ Bersihkan hanya file **milik uji ini** (mtime terakhir + nama dari daftar di ata
 | U-JUKNIS-50MB | | | | | | |
 | U-MOBILE-DAFTAR | | | | | | |
 | RC-1 re-check (5.8) | | | | | | |
+| RC-3 ambang (§2 `[UJI-BUKTI]`) | | | | | | |
+| Tebing urlencoded 67–68 MB | | | | | | |
+| U-GALERI-BULK-7X10MB (5.9) | | | | | | |
+| Debug off (`/js/x.js` → 405) | | | | | | |
+
+Kolom **Bukti objek** wajib diisi KEY objek persis dari DB (`folder/uuid.ext`, contoh
+`unduhan/8f1c….pdf`), bukan nama `qa-…`: §7 butir 5 menguji `exists()` per key itu. Tanpa key,
+verifikasi pembersihan tidak bisa dijalankan.
