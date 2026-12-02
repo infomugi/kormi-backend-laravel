@@ -1561,9 +1561,9 @@ CREATE TABLE `kormi_periode_kepengurusan` (
 
 -- Dumping data for table `kormi_periode_kepengurusan`
 INSERT INTO `kormi_periode_kepengurusan` (`id`, `nama_periode`, `tahun_mulai`, `tahun_selesai`, `status_aktif`, `dibuat_pada`, `diperbarui_pada`) VALUES
-  ('13899c0d-26dd-4edb-841e-349208335d3c', 'Masa Bakti 2022 - 2026', 2022, 2026, 1, '2026-09-09 10:57:01', '2026-09-09 10:57:01'),
-  ('38fa6574-029d-4e8c-980f-368fb7345728', 'Masa Bakti 2022 - 2026', 2022, 2026, 1, '2026-09-09 17:48:37', '2026-09-09 17:48:37'),
-  ('7deb0de1-b259-43eb-bde7-4875f6e66a29', 'Masa Bakti 2022 - 2026', 2022, 2026, 1, '2026-09-09 22:17:39', '2026-09-09 22:17:39');
+  ('13899c0d-26dd-4edb-841e-349208335d3c', 'Masa Bakti 2025 - 2029', 2025, 2029, 1, '2026-09-09 10:57:01', '2026-09-09 10:57:01'),
+  ('38fa6574-029d-4e8c-980f-368fb7345728', 'Masa Bakti 2025 - 2029', 2025, 2029, 1, '2026-09-09 17:48:37', '2026-09-09 17:48:37'),
+  ('7deb0de1-b259-43eb-bde7-4875f6e66a29', 'Masa Bakti 2025 - 2029', 2025, 2029, 1, '2026-09-09 22:17:39', '2026-09-09 22:17:39');
 
 -- --------------------------------------------------------
 -- Table structure for `kormi_program_kerja`

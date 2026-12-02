@@ -339,9 +339,9 @@ class DatabaseSeeder extends Seeder
         $periodeId = (string) Str::uuid();
         DB::table('kormi_periode_kepengurusan')->insert([
             'id' => $periodeId,
-            'nama_periode' => 'Masa Bakti 2022 - 2026',
-            'tahun_mulai' => 2022,
-            'tahun_selesai' => 2026,
+            'nama_periode' => 'Masa Bakti 2025 - 2029',
+            'tahun_mulai' => 2025,
+            'tahun_selesai' => 2029,
             'status_aktif' => 1,
             'dibuat_pada' => now(),
             'diperbarui_pada' => now(),
