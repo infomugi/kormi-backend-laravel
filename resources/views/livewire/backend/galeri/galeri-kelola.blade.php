@@ -100,7 +100,7 @@
 
             <!-- 3. FILTER & SEARCH TOOLBAR -->
             <x-table.filter-bar 
-                :search-placeholder="$tabAktif === 'foto' ? 'Cari judul foto, keterangan dokumentasi...' : 'Cari nama album, lokasi acara...'" 
+                :search-placeholder="$tabAktif === 'foto' ? 'Cari judul foto, keterangan dokumentasi...' : 'Cari nama album, deskripsi...'" 
                 search-model="cari"
             >
                 <x-slot:top>

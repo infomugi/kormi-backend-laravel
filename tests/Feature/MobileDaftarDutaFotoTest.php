@@ -61,6 +61,8 @@ class MobileDaftarDutaFotoTest extends TestCase
             'nomor_telepon'          => '081200001234',
             'email'                  => 'foto.uji.' . Str::lower(Str::random(12)) . '@example.test',
             'kategori_duta'          => 'Duta Olahraga Masyarakat',
+            'nama_bank'              => 'Bank BJB',
+            'nomor_rekening'         => '1234567890',
             'setuju_syarat'          => true,
             'pernyataan_kebenaran'   => true,
             'kata_sandi'             => 'rahasia12345',

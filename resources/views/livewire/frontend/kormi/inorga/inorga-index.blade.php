@@ -43,7 +43,7 @@
                     </button>
                     @foreach($komisiList as $kom)
                         @php
-                            $isTrad = str_contains(strtolower($kom->nama_komisi), 'tradisional') || $kom->singkatan === 'OTDA';
+                            $isTrad = str_contains(strtolower($kom->nama_komisi), 'tradisional') || $kom->singkatan === 'OTKB';
                             $isKebug = str_contains(strtolower($kom->nama_komisi), 'kesehatan') || $kom->singkatan === 'OKK';
                             $activeBg = $isTrad ? 'bg-emerald-600 text-white shadow-emerald-600/30' : ($isKebug ? 'bg-blue-600 text-white shadow-blue-600/30' : 'bg-amber-600 text-white shadow-amber-600/30');
                         @endphp
@@ -71,7 +71,7 @@
                 @forelse($inorgaList as $ino)
                     @php
                         $singkatanKomisi = $ino->komisi->singkatan ?? 'KORMI';
-                        $isTrad = str_contains(strtolower($ino->komisi->nama_komisi ?? ''), 'tradisional') || $singkatanKomisi === 'OTDA';
+                        $isTrad = str_contains(strtolower($ino->komisi->nama_komisi ?? ''), 'tradisional') || $singkatanKomisi === 'OTKB';
                         $isKebug = str_contains(strtolower($ino->komisi->nama_komisi ?? ''), 'kesehatan') || $singkatanKomisi === 'OKK';
                         
                         $avatarGradient = $isTrad ? 'from-emerald-500 to-teal-600' : ($isKebug ? 'from-blue-500 to-indigo-600' : 'from-amber-500 to-orange-600');

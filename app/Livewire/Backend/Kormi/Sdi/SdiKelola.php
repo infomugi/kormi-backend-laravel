@@ -5,6 +5,7 @@ namespace App\Livewire\Backend\Kormi\Sdi;
 use App\Models\Kormi\SdiProgram;
 use App\Models\Kormi\SdiJadwal;
 use App\Services\StorageService;
+use App\Support\Pencarian;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -60,14 +61,19 @@ class SdiKelola extends Component
     public int $kuota_peserta = 30;
     public string $status_pendaftaran = 'dibuka';
 
+    // RONDE 8 butir 6 (M-4): kedua daftar dipaginasikan dengan nama halaman sendiri
+    // (programPage / jadwalPage), jadi resetPage() tanpa argumen tidak memindahkan siapa pun
+    // ke halaman 1 — hasil filter baru terlihat "kosong" selama pengguna berada di halaman >1.
     public function updatedCari(): void
     {
-        $this->resetPage();
+        $this->resetPage('programPage');
+        $this->resetPage('jadwalPage');
     }
 
     public function updatedTabAktif(): void
     {
-        $this->resetPage();
+        $this->resetPage('programPage');
+        $this->resetPage('jadwalPage');
     }
 
     public function kembaliKeTabel(): void
@@ -124,8 +130,33 @@ class SdiKelola extends Component
 
     public function simpanProgram(): void
     {
+        // M-5 (Ronde 6): kormi_sdi_program.slug berindex UNIQUE dan nilainya selalu diturunkan
+        // dari judul program. Dua judul yang slugs-nya sama dulu berujung SQLSTATE[23000] 1062
+        // = HTTP 500 tanpa pesan. Kembaran sekarang ditahan di validasi dengan pesan Indonesia,
+        // dan saat mode sunting barisnya sendiri dikecualikan agar tidak salah tolak.
+        $slugCalon = Str::slug($this->judul_program);
+
         $rules = [
-            'judul_program'     => 'required|min:3|max:200',
+            'judul_program'     => [
+                'required',
+                'min:3',
+                'max:200',
+                function (string $atribut, $nilai, callable $galat) use ($slugCalon): void {
+                    if ($slugCalon === '') {
+                        $galat('Judul program harus memuat huruf atau angka agar tautannya bisa dibuat.');
+
+                        return;
+                    }
+
+                    $sudahPakai = SdiProgram::where('slug', $slugCalon)
+                        ->when($this->editProgramId, fn($q) => $q->where('id', '!=', $this->editProgramId))
+                        ->exists();
+
+                    if ($sudahPakai) {
+                        $galat('Program dengan tautan "' . $slugCalon . '" sudah ada. Gunakan judul lain.');
+                    }
+                },
+            ],
             'sasaran_peserta'   => 'nullable|string|max:150',
             'standar_kompetensi'=> 'nullable|string',
             'jenis_sertifikasi' => 'nullable|string|max:100',
@@ -134,6 +165,11 @@ class SdiKelola extends Component
         $rules['uploadBanner'] = 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240';
 
         $this->validate($rules, [
+            'judul_program.required' => 'Judul program wajib diisi.',
+            'judul_program.min'      => 'Judul program minimal :min karakter.',
+            'judul_program.max'      => 'Judul program maksimal :max karakter.',
+            'sasaran_peserta.max'    => 'Sasaran peserta maksimal :max karakter.',
+            'jenis_sertifikasi.max'  => 'Jenis sertifikasi maksimal :max karakter.',
             'uploadBanner.required' => 'Banner program wajib diunggah untuk data baru.',
             'uploadBanner.image'    => 'File harus berupa gambar.',
             'uploadBanner.mimes'    => 'Format gambar harus jpg, jpeg, png, atau webp.',
@@ -167,7 +203,7 @@ class SdiKelola extends Component
             $pathBanner = $pathBaru;
         }
 
-        $slug = Str::slug($this->judul_program);
+        $slug = $slugCalon;
 
         if ($this->editProgramId) {
             $prog = SdiProgram::findOrFail($this->editProgramId);
@@ -429,9 +465,13 @@ class SdiKelola extends Component
         $semuaProgram = SdiProgram::orderBy('judul_program')->get();
 
         $queryProgram = SdiProgram::withCount('jadwal')
-            ->when($this->cari, function ($q) {
-                $q->where('judul_program', 'like', '%' . $this->cari . '%')
-                  ->orWhere('sasaran_peserta', 'like', '%' . $this->cari . '%');
+            ->when(Pencarian::polaLike($this->cari), function ($q, string $pola) {
+                // RONDE 8 butir 6 (M-3): orWhere di luar kurung membatalkan filter
+                // jenisSertifikasiFilter di bawahnya (pola GaleriKelola: blok bersarang).
+                $q->where(function ($sub) use ($pola) {
+                    $sub->where('judul_program', 'like', $pola)
+                        ->orWhere('sasaran_peserta', 'like', $pola);
+                });
             })
             ->when($this->jenisSertifikasiFilter !== 'Semua', function ($q) {
                 $q->where('jenis_sertifikasi', $this->jenisSertifikasiFilter);
@@ -444,9 +484,12 @@ class SdiKelola extends Component
         }
 
         $queryJadwal = SdiJadwal::with('program')
-            ->when($this->cari, function ($q) {
-                $q->where('nama_angkatan', 'like', '%' . $this->cari . '%')
-                  ->orWhere('lokasi_pelatihan', 'like', '%' . $this->cari . '%');
+            ->when(Pencarian::polaLike($this->cari), function ($q, string $pola) {
+                // RONDE 8 butir 6 (M-3): dikurung supaya statusPendaftaranFilter tetap berlaku.
+                $q->where(function ($sub) use ($pola) {
+                    $sub->where('nama_angkatan', 'like', $pola)
+                        ->orWhere('lokasi_pelatihan', 'like', $pola);
+                });
             })
             ->when($this->statusPendaftaranFilter !== 'Semua', function ($q) {
                 $q->where('status_pendaftaran', $this->statusPendaftaranFilter);

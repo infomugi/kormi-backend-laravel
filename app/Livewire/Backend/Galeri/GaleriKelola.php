@@ -5,6 +5,8 @@ namespace App\Livewire\Backend\Galeri;
 use App\Models\Content\GaleriAlbum;
 use App\Models\Content\GaleriFoto;
 use App\Services\StorageService;
+use App\Support\Pencarian;
+use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -172,9 +174,10 @@ class GaleriKelola extends Component
     public function updatedPilihSemua(bool $value): void
     {
         if ($value) {
+            $pola = Pencarian::polaLike($this->cari);
             $query = GaleriFoto::query()
                 ->when($this->albumDipilih !== 'Semua', fn($q) => $q->where('album_id', $this->albumDipilih))
-                ->when($this->cari, fn($q) => $q->where(fn($sub) => $sub->where('judul_foto', 'like', "%{$this->cari}%")->orWhere('deskripsi', 'like', "%{$this->cari}%")));
+                ->when($pola, fn($q, $p) => $q->where(fn($sub) => $sub->where('judul_foto', 'like', $p)->orWhere('keterangan_foto', 'like', $p)));
             $this->selectedFoto = $query->pluck('id')->map(fn($id) => (string) $id)->toArray();
         } else {
             $this->selectedFoto = [];
@@ -184,10 +187,11 @@ class GaleriKelola extends Component
     public function updatedPilihSemuaAlbum(bool $value): void
     {
         if ($value) {
+            $pola = Pencarian::polaLike($this->cari);
             $query = GaleriAlbum::query()
                 ->when($this->albumStatusFilter === 'publik', fn($q) => $q->where('status_tampil', true))
                 ->when($this->albumStatusFilter === 'draft', fn($q) => $q->where('status_tampil', false))
-                ->when($this->cari, fn($q) => $q->where(fn($sub) => $sub->where('judul_album', 'like', "%{$this->cari}%")->orWhere('lokasi', 'like', "%{$this->cari}%")));
+                ->when($pola, fn($q, $p) => $q->where(fn($sub) => $sub->where('judul_album', 'like', $p)->orWhere('deskripsi', 'like', $p)));
             $this->selectedAlbum = $query->pluck('id')->map(fn($id) => (string) $id)->toArray();
         } else {
             $this->selectedAlbum = [];
@@ -204,15 +208,26 @@ class GaleriKelola extends Component
 
     public function bulkDeleteFoto(): void
     {
-        if (empty($this->selectedFoto)) return;
+        if (empty($this->selectedFoto)) {
+            $this->pilihSemua = false;
+            session()->flash('pesan', 'Pilih minimal satu foto yang akan dihapus.');
+
+            return;
+        }
 
         $count = count($this->selectedFoto);
         $fotos = GaleriFoto::whereIn('id', $this->selectedFoto)->get();
         $storage = app(StorageService::class);
 
+        // RONDE 8 butir 5 (M-8): state basis data lebih dulu, objek belakangan. Selama
+        // hapusFile() jalan sebelum delete, kegagalan DELETE menyisakan baris yang gambalnya
+        // sudah hilang (tombol 404 di halaman depan).
+        foreach ($fotos as $foto) {
+            $foto->delete();
+        }
+
         foreach ($fotos as $foto) {
             $storage->hapusFile($foto->gambar_url);
-            $foto->delete();
         }
 
         $this->resetSelection();
@@ -221,18 +236,31 @@ class GaleriKelola extends Component
 
     public function bulkDeleteAlbum(): void
     {
-        if (empty($this->selectedAlbum)) return;
+        if (empty($this->selectedAlbum)) {
+            $this->pilihSemuaAlbum = false;
+            session()->flash('pesan', 'Pilih minimal satu album yang akan dihapus.');
+
+            return;
+        }
 
         $count = count($this->selectedAlbum);
         $albums = GaleriAlbum::with('foto')->whereIn('id', $this->selectedAlbum)->get();
         $storage = app(StorageService::class);
 
         foreach ($albums as $album) {
-            $storage->hapusFile($album->gambar_sampul);
+            // Kunci objek dikumpulkan sebelum barisnya hilang; album_id punya ON DELETE CASCADE
+            // sehingga foto ikutan terhapus di basis data, jadi objeknya baru dibersihkan
+            // setelah DELETE sukses (RONDE 8 butir 5).
+            $kunci = [$album->gambar_sampul];
             foreach ($album->foto as $foto) {
-                $storage->hapusFile($foto->gambar_url);
+                $kunci[] = $foto->gambar_url;
             }
+
             $album->delete();
+
+            foreach (array_filter($kunci) as $path) {
+                $storage->hapusFile($path);
+            }
         }
 
         $this->resetSelection();
@@ -369,13 +397,13 @@ class GaleriKelola extends Component
             DB::transaction(function () use ($siap, $albumId, $deskripsi) {
                 foreach ($siap as $foto) {
                     GaleriFoto::create([
-                        'id'         => (string) Str::uuid(),
-                        'album_id'   => $albumId,
-                        'judul_foto' => $foto['judul'],
-                        'gambar_url' => $foto['path'],
-                        'deskripsi'  => $deskripsi,
-                        'tipe_grid'  => 'normal',
-                        'urutan'     => $foto['urutan'],
+                        'id'              => (string) Str::uuid(),
+                        'album_id'        => $albumId,
+                        'judul_foto'      => $foto['judul'],
+                        'gambar_url'      => $foto['path'],
+                        'keterangan_foto' => $deskripsi,
+                        'tipe_grid'       => 'normal',
+                        'urutan'          => $foto['urutan'],
                     ]);
                 }
             });
@@ -466,7 +494,7 @@ class GaleriKelola extends Component
         $this->album_id     = $foto->album_id;
         $this->judul_foto   = $foto->judul_foto;
         $this->gambar_url   = $foto->gambar_url;
-        $this->deskripsi_foto = $foto->deskripsi ?? '';
+        $this->deskripsi_foto = $foto->keterangan_foto ?? '';
         $this->tipe_grid    = $foto->tipe_grid ?? 'normal';
         $this->urutan_foto  = (int) $foto->urutan;
         $this->uploadFoto   = null;
@@ -511,23 +539,23 @@ class GaleriKelola extends Component
         if ($this->editFotoId) {
             $foto = GaleriFoto::findOrFail($this->editFotoId);
             $foto->update([
-                'album_id'   => $this->album_id,
-                'judul_foto' => $this->judul_foto,
-                'gambar_url' => $pathGambar,
-                'deskripsi'  => $this->deskripsi_foto,
-                'tipe_grid'  => $this->tipe_grid,
-                'urutan'     => $this->urutan_foto,
+                'album_id'        => $this->album_id,
+                'judul_foto'      => $this->judul_foto,
+                'gambar_url'      => $pathGambar,
+                'keterangan_foto' => $this->deskripsi_foto,
+                'tipe_grid'       => $this->tipe_grid,
+                'urutan'          => $this->urutan_foto,
             ]);
             session()->flash('pesan', 'Foto galeri berhasil diperbarui!');
         } else {
             GaleriFoto::create([
-                'id'        => (string) Str::uuid(),
-                'album_id'  => $this->album_id,
-                'judul_foto'=> $this->judul_foto,
-                'gambar_url'=> $pathGambar,
-                'deskripsi' => $this->deskripsi_foto,
-                'tipe_grid' => $this->tipe_grid,
-                'urutan'    => $this->urutan_foto,
+                'id'              => (string) Str::uuid(),
+                'album_id'        => $this->album_id,
+                'judul_foto'      => $this->judul_foto,
+                'gambar_url'      => $pathGambar,
+                'keterangan_foto' => $this->deskripsi_foto,
+                'tipe_grid'       => $this->tipe_grid,
+                'urutan'          => $this->urutan_foto,
             ]);
             session()->flash('pesan', 'Foto baru berhasil ditambahkan ke album!');
         }
@@ -539,10 +567,12 @@ class GaleriKelola extends Component
     {
         $foto  = GaleriFoto::findOrFail($id);
         $judul = $foto->judul_foto;
+        $path  = $foto->gambar_url;
 
-        app(StorageService::class)->hapusFile($foto->gambar_url);
-
+        // RONDE 8 butir 5 (M-8): delete baris dulu, baru bersihkan objeknya.
         $foto->delete();
+        app(StorageService::class)->hapusFile($path);
+
         session()->flash('pesan', 'Foto "' . Str::limit($judul, 35) . '" berhasil dihapus dari galeri.');
     }
 
@@ -619,7 +649,11 @@ class GaleriKelola extends Component
             $pathSampul = $pathBaru;
         }
 
-        $slug = Str::slug($this->judul_album);
+        // RONDE 8 butir 8: media_galeri_album.slug berindex UNIQUE. Dua album dengan judul sama
+        // (mis. "Diklat 2026" dibuat dua kali) dulu berujung SQLSTATE[23000] = HTTP 500 tanpa
+        // pesan. Slug sekarang diberi sufiks -2/-3 bila sudah dipakai album lain; album yang
+        // sedang disunting tidak menabrak dirinya sendiri.
+        $slug = Slug::unik('media_galeri_album', $this->judul_album, $this->editAlbumId, 'slug', 200);
 
         if ($this->editAlbumId) {
             $album = GaleriAlbum::findOrFail($this->editAlbumId);
@@ -672,16 +706,22 @@ class GaleriKelola extends Component
         $album = GaleriAlbum::findOrFail($id);
         $judul = $album->judul_album;
 
-        // Hapus sampul album
-        app(StorageService::class)->hapusFile($album->gambar_sampul);
-
-        // Hapus semua foto dalam album dari MinIO
-        $storage = app(StorageService::class);
+        // Kunci objek dikumpulkan lebih dulu: album_id pada media_galeri_foto punya
+        // ON DELETE CASCADE, jadi foto ikutan hilang bersama baris albumnya.
+        $kunci = [$album->gambar_sampul];
         foreach ($album->foto as $foto) {
-            $storage->hapusFile($foto->gambar_url);
+            $kunci[] = $foto->gambar_url;
         }
 
+        // RONDE 8 butir 5 (M-8): DELETE dulu supaya pasti bahwa baris yang menjadi rujukan
+        // objek sudah tidak ada; baru setelah itu berkas sampul dan foto dibersihkan.
         $album->delete();
+
+        $storage = app(StorageService::class);
+        foreach (array_filter($kunci) as $path) {
+            $storage->hapusFile($path);
+        }
+
         session()->flash('pesan', 'Album "' . Str::limit($judul, 35) . '" berhasil dihapus.');
     }
 
@@ -701,16 +741,17 @@ class GaleriKelola extends Component
     public function render()
     {
         $albumList = GaleriAlbum::withCount('foto')->orderBy('judul_album')->get();
+        $polaCari = Pencarian::polaLike($this->cari);
 
         $queryFoto = GaleriFoto::with('album')
             ->when($this->albumDipilih !== 'Semua', fn($q) => $q->where('album_id', $this->albumDipilih))
-            ->when($this->cari, fn($q) => $q->where(fn($sub) => $sub->where('judul_foto', 'like', "%{$this->cari}%")->orWhere('deskripsi', 'like', "%{$this->cari}%")))
+            ->when($polaCari, fn($q, $p) => $q->where(fn($sub) => $sub->where('judul_foto', 'like', $p)->orWhere('keterangan_foto', 'like', $p)))
             ->orderBy($this->sortField, $this->sortDirection);
 
         $queryAlbum = GaleriAlbum::withCount('foto')
             ->when($this->albumStatusFilter === 'publik', fn($q) => $q->where('status_tampil', true))
             ->when($this->albumStatusFilter === 'draft', fn($q) => $q->where('status_tampil', false))
-            ->when($this->cari, fn($q) => $q->where(fn($sub) => $sub->where('judul_album', 'like', "%{$this->cari}%")->orWhere('lokasi', 'like', "%{$this->cari}%")->orWhere('deskripsi', 'like', "%{$this->cari}%")))
+            ->when($polaCari, fn($q, $p) => $q->where(fn($sub) => $sub->where('judul_album', 'like', $p)->orWhere('deskripsi', 'like', $p)))
             ->orderBy($this->albumSortField, $this->albumSortDirection);
 
         return view('livewire.backend.galeri.galeri-kelola', [

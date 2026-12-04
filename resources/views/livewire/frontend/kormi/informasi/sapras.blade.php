@@ -120,7 +120,7 @@
                             {{-- Image Cover with Badges --}}
                             <div class="relative h-48 sm:h-52 overflow-hidden bg-slate-100">
                                 <img 
-                                    src="{{ $f->foto_url }}" 
+                                    src="{{ $f->foto_full_url }}" 
                                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out" 
                                     alt="{{ $f->nama_fasilitas }}"
                                     loading="lazy"

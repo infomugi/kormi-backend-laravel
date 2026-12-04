@@ -59,6 +59,15 @@
         </div>
     @endif
 
+    @if (session()->has('error'))
+        <div class="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold flex items-center gap-3 animate-in fade-in duration-200 shadow-xs">
+            <div class="w-6 h-6 rounded-full bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5 stroke-[3]"></i>
+            </div>
+            <span class="flex-1">{{ session('error') }}</span>
+        </div>
+    @endif
+
     <!-- ========================================================================= -->
     <!-- LOCATION TABS & CONTROLS                                                  -->
     <!-- ========================================================================= -->

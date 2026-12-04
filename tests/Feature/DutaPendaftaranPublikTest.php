@@ -132,6 +132,8 @@ class DutaPendaftaranPublikTest extends TestCase
             'kategori_duta'          => 'Duta Olahraga Masyarakat',
             'gelar_prestasi'         => 'Juara 1 Senam Kreasi Kabupaten',
             'deskripsi_prestasi'     => 'Aktif membina senam masyarakat desa sejak 2019.',
+            'nama_bank'              => 'Bank BJB',
+            'nomor_rekening'         => '1234567890',
             'setuju_syarat'          => true,
             'pernyataan_kebenaran'   => true,
             'kata_sandi'             => 'rahasia12345',

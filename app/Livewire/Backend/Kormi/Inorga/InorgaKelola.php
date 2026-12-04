@@ -5,6 +5,7 @@ namespace App\Livewire\Backend\Kormi\Inorga;
 use App\Models\Kormi\KomisiInorga;
 use App\Models\Kormi\Inorga;
 use App\Services\StorageService;
+use App\Support\Slug;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -187,11 +188,14 @@ class InorgaKelola extends Component
         if ($field === 'singkatan') {
             $this->validate(['singkatan' => 'required|max:50']);
             $inorga->singkatan = strtoupper(trim($value));
-            $inorga->slug = Str::slug($inorga->singkatan . '-' . $inorga->nama_inorga);
+            // RONDE 8 butir 8: kormi_inorga.slug berindex UNIQUE. Singkatan yang menghasilkan
+            // slug sama dengan inorga lain dulu membalas SQLSTATE[23000] = HTTP 500; sekarang
+            // diberi sufiks -2/-3 (kecuali baris ini sendiri).
+            $inorga->slug = Slug::unik('kormi_inorga', $inorga->singkatan . '-' . $inorga->nama_inorga, $inorga->id, 'slug', 150);
         } elseif ($field === 'nama_inorga') {
             $this->validate(['nama_inorga' => 'required|max:150']);
             $inorga->nama_inorga = trim($value);
-            $inorga->slug = Str::slug($inorga->singkatan . '-' . $inorga->nama_inorga);
+            $inorga->slug = Slug::unik('kormi_inorga', $inorga->singkatan . '-' . $inorga->nama_inorga, $inorga->id, 'slug', 150);
         } elseif ($field === 'nama_ketua') {
             $inorga->nama_ketua = trim($value) ?: null;
         } elseif ($field === 'kontak_person') {
@@ -223,7 +227,7 @@ class InorgaKelola extends Component
         $duplikat->id = (string) Str::uuid();
         $duplikat->singkatan = $sumber->singkatan . ' [COPY]';
         $duplikat->nama_inorga = '[Salinan] ' . $sumber->nama_inorga;
-        $duplikat->slug = Str::slug($duplikat->singkatan . '-' . $duplikat->nama_inorga);
+        $duplikat->slug = Slug::unik('kormi_inorga', $duplikat->singkatan . '-' . $duplikat->nama_inorga, null, 'slug', 150);
         $duplikat->status_keanggotaan = 'verifikasi';
         $duplikat->save();
 
@@ -392,7 +396,7 @@ class InorgaKelola extends Component
             'komisi_id'           => $this->komisi_id,
             'singkatan'           => strtoupper(trim($this->singkatan)),
             'nama_inorga'         => trim($this->nama_inorga),
-            'slug'                => Str::slug($this->singkatan . '-' . $this->nama_inorga),
+            'slug'                => Slug::unik('kormi_inorga', $this->singkatan . '-' . $this->nama_inorga, $this->inorgaId, 'slug', 150),
             'nomor_sk'            => trim($this->nomor_sk) ?: null,
             'tanggal_sk'          => $this->tanggal_sk ?: null,
             'nama_ketua'          => trim($this->nama_ketua) ?: null,
@@ -422,11 +426,12 @@ class InorgaKelola extends Component
     {
         $i = Inorga::findOrFail($id);
         $nama = $i->singkatan ?: $i->nama_inorga;
+        $logo = $i->logo_url;
 
-        // Hapus file logo jika ada
-        app(StorageService::class)->hapusFile($i->logo_url);
-
+        // RONDE 8 butir 5 (M-8): baris dulu, berkas sesudah.
         $i->delete();
+        app(StorageService::class)->hapusFile($logo);
+
         session()->flash('pesan', 'Inorga "' . $nama . '" berhasil dihapus.');
     }
 

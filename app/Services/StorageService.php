@@ -53,6 +53,67 @@ class StorageService
     }
 
     /**
+     * Uji cepat apakah endpoint S3/MinIO dapat dijangkau.
+     *
+     * Alasannya teknis, bukan hiasan: permintaan SDK AWS ke host yang tidak menjawab
+     * terbukti menahan satu permintaan web hingga 90 detik walaupun opsi timeout /
+     * connect_timeout dipasang pada S3Client maupun per-request. Session driver "file"
+     * mengunci satu sesi per pengguna, jadi satu panggilan yang menggantung membekukan
+     * seluruh tab admin. cURL biasa justru patuh pada tenggat (terukur 2 detik), sehingga
+     * gerbang ini memotong jalur gagal lebih dulu.
+     *
+     * Hasil probe disimpan singkat (TTL di bawah) supaya satu request yang menyentuh
+     * banyak berkas hanya probe sekali. Nilai positif maupun negatif ikut kedaluwarsa:
+     * pekerja php-fpm berumur panjang, jadi tanpa TTL satu kali gangguan jaringan akan
+     * menolak seluruh upload berikutnya sampai prosesnya didaur ulang — atau sebaliknya
+     * menahan permintaan berikutnya setelah MinIO pulih.
+     */
+    protected function endpointDapatDijangkau(string $disk): bool
+    {
+        static $hasil = [];
+
+        $endpoint = trim((string) config("filesystems.disks.$disk.endpoint"));
+        $kunci = $disk . '|' . $endpoint;
+        $ttlProbe = 10.0;
+
+        if (isset($hasil[$kunci]) && (microtime(true) - $hasil[$kunci]['pada']) < $ttlProbe) {
+            return $hasil[$kunci]['nilai'];
+        }
+
+        if ($endpoint === '') {
+            $hasil[$kunci] = ['nilai' => false, 'pada' => microtime(true)];
+
+            return false;
+        }
+
+        $ch = curl_init(rtrim($endpoint, '/'));
+        curl_setopt_array($ch, [
+            CURLOPT_NOBODY => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
+        ]);
+        curl_exec($ch);
+        $errno = curl_errno($ch);
+        curl_close($ch);
+
+        // Setiap balasan HTTP (termasuk 403/404 tanpa kredensial) berarti host hidup;
+        // hanya kegagalan koneksi/TLS/DNS yang dihitung tidak terjangkau.
+        $terjangkau = ! in_array($errno, [
+            CURLE_COULDNT_RESOLVE_HOST,
+            CURLE_COULDNT_CONNECT,
+            CURLE_OPERATION_TIMEDOUT,
+            CURLE_SSL_CONNECT_ERROR,
+            CURLE_SEND_ERROR,
+            CURLE_RECV_ERROR,
+        ], true);
+
+        $hasil[$kunci] = ['nilai' => $terjangkau, 'pada' => microtime(true)];
+
+        return $terjangkau;
+    }
+
+    /**
      * Pastikan disk tujuan benar-benar siap dipakai untuk menulis.
      *
      * Disk ber-driver "s3" yang key/secret/bucket/endpoint/region-nya kosong tidak
@@ -90,6 +151,13 @@ class StorageService
             throw new \RuntimeException(
                 "Konfigurasi penyimpanan belum lengkap pada disk '$disk' (" . implode(', ', $kosong) . ' kosong). '
                 . 'Isi MINIO_* atau AWS_* di .env, atau arahkan STORAGE_UPLOAD_DISK ke disk lain.'
+            );
+        }
+
+        if (! $this->endpointDapatDijangkau($disk)) {
+            throw new \RuntimeException(
+                "Penyimpanan berkas '$disk' sedang tidak dapat dijangkau server. Coba lagi beberapa saat; "
+                . 'bila bertahan, periksa nilai MINIO_ENDPOINT dan jangkauan host-nya dari container aplikasi.'
             );
         }
     }
@@ -706,8 +774,17 @@ class StorageService
             return false;
         }
 
+        $disk = $this->disk();
+
+        // Pembersihan berkas bersifat best-effort: bila endpoint tidak menjawab, lewati
+        // tanpa menunggu SDK AWS menyerah (lihat endpointDapatDijangkau).
+        if ((config("filesystems.disks.$disk.driver")) === 's3'
+            && ! $this->endpointDapatDijangkau($disk)) {
+            return false;
+        }
+
         try {
-            return Storage::disk($this->disk())->delete($path);
+            return Storage::disk($disk)->delete($path);
         } catch (\Throwable $e) {
             // Abaikan error penghapusan
             return false;

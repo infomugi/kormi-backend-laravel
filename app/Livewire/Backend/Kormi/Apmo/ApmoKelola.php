@@ -5,7 +5,9 @@ namespace App\Livewire\Backend\Kormi\Apmo;
 use App\Models\Kormi\ApmoTahun;
 use App\Models\Kormi\ApmoPenerima;
 use App\Services\StorageService;
+use App\Support\Pencarian;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -68,19 +70,26 @@ class ApmoKelola extends Component
         }
     }
 
+    // RONDE 8 butir 6 (M-4): daftar ini dipaginasikan dengan NAMA halaman sendiri
+    // (penerimaPage / edisiPage). resetPage() tanpa argumen hanya mereset halaman "page"
+    // yang tidak dipakai, jadi setelah ganti filter/tab pengguna tetap berada di nomor
+    // halaman lama dan tampak seperti hasilnya kosong.
     public function updatedCari(): void
     {
-        $this->resetPage();
+        $this->resetPage('penerimaPage');
+        $this->resetPage('edisiPage');
     }
 
     public function updatedTahunDipilih(): void
     {
-        $this->resetPage();
+        $this->resetPage('penerimaPage');
+        $this->resetPage('edisiPage');
     }
 
     public function updatedTabAktif(): void
     {
-        $this->resetPage();
+        $this->resetPage('penerimaPage');
+        $this->resetPage('edisiPage');
     }
 
     public function kembaliKeTabel(): void
@@ -220,8 +229,13 @@ class ApmoKelola extends Component
     {
         $penerima = ApmoPenerima::findOrFail($id);
         $nama = $penerima->nama_penerima;
-        app(StorageService::class)->hapusFile($penerima->foto_url);
+        $foto = $penerima->foto_url;
+
+        // RONDE 8 butir 5 (M-8): state basis data lebih dulu, objek dibersihkan setelah DELETE
+        // berhasil — sama seperti pola EventKelola/BeritaKelola.
         $penerima->delete();
+        app(StorageService::class)->hapusFile($foto);
+
         session()->flash('pesan', 'Penerima "' . $nama . '" berhasil dihapus.');
     }
 
@@ -262,12 +276,29 @@ class ApmoKelola extends Component
 
     public function simpanEdisi(): void
     {
+        // M-5 (Ronde 6): kormi_apmo_tahun.tahun berindex UNIQUE. Tanpa aturan unique, submit
+        // tahun yang sudah ada melempar SQLSTATE[23000] 1062 = HTTP 500 tanpa pesan, dan pada
+        // mode sunting barisnya sendiri ikut dianggap bentrok kalau ignore() tidak dipasang.
         $this->validate([
-            'tahun' => 'required|integer|min:2000|max:2100',
+            'tahun' => [
+                'required',
+                'integer',
+                'min:2000',
+                'max:2100',
+                Rule::unique('kormi_apmo_tahun', 'tahun')->ignore($this->editEdisiId),
+            ],
             'tema_acara' => 'nullable|string|max:255',
             'tanggal_penganugerahan' => 'nullable|date',
             'tempat_acara' => 'nullable|string|max:255',
             'deskripsi' => 'nullable|string',
+        ], [
+            'tahun.required' => 'Tahun penganugerahan wajib diisi.',
+            'tahun.integer'  => 'Tahun harus berupa angka, contoh: 2026.',
+            'tahun.min'      => 'Tahun minimal :min.',
+            'tahun.max'      => 'Tahun maksimal :max.',
+            'tahun.unique'   => 'Edisi tahun ' . $this->tahun . ' sudah terdaftar. Sunting edisi yang sudah ada atau pilih tahun lain.',
+            'tema_acara.max' => 'Tema acara maksimal :max karakter.',
+            'tempat_acara.max' => 'Tempat acara maksimal :max karakter.',
         ]);
 
         if ($this->editEdisiId) {
@@ -374,8 +405,11 @@ class ApmoKelola extends Component
         $penerimas = ApmoPenerima::whereIn('id', $this->selectedPenerima)->get();
         $storage = app(StorageService::class);
         foreach ($penerimas as $p) {
-            $storage->hapusFile($p->foto_url);
+            // RONDE 8 butir 5 (M-8): delete dulu, berkas sesudah (lihat hapusPenerima()).
             $p->delete();
+        }
+        foreach ($penerimas as $p) {
+            $storage->hapusFile($p->foto_url);
         }
         session()->flash('pesan', count($this->selectedPenerima) . ' data penerima anugerah APMO berhasil dihapus.');
         $this->resetSelectionPenerima();
@@ -415,10 +449,15 @@ class ApmoKelola extends Component
             ->when($this->kategoriFilter !== 'Semua', function ($q) {
                 $q->where('kategori_penghargaan', $this->kategoriFilter);
             })
-            ->when($this->cari, function ($q) {
-                $q->where('nama_penerima', 'like', '%' . $this->cari . '%')
-                  ->orWhere('kategori_penghargaan', 'like', '%' . $this->cari . '%')
-                  ->orWhere('asal_lembaga_wilayah', 'like', '%' . $this->cari . '%');
+            ->when(Pencarian::polaLike($this->cari), function ($q, string $pola) {
+                // RONDE 8 butir 6 (M-3): orWhere tanpa kurung menempel di atas WHERE filter
+                // lain, jadi begitu ada kata kunci, filter tahun/kategori batal dan seluruh
+                // tabel muncul. Blok bersarang kurung kondisi teks (pola GaleriKelola).
+                $q->where(function ($sub) use ($pola) {
+                    $sub->where('nama_penerima', 'like', $pola)
+                        ->orWhere('kategori_penghargaan', 'like', $pola)
+                        ->orWhere('asal_lembaga_wilayah', 'like', $pola);
+                });
             });
 
         if (in_array($this->sortField, ['urutan', 'nama_penerima', 'kategori_penghargaan', 'created_at'])) {
@@ -428,10 +467,13 @@ class ApmoKelola extends Component
         }
 
         $queryEdisi = ApmoTahun::withCount('penerima')
-            ->when($this->cari, function ($q) {
-                $q->where('tahun', 'like', '%' . $this->cari . '%')
-                  ->orWhere('tema_acara', 'like', '%' . $this->cari . '%')
-                  ->orWhere('tempat_acara', 'like', '%' . $this->cari . '%');
+            ->when(Pencarian::polaLike($this->cari), function ($q, string $pola) {
+                // RONDE 8 butir 6 (M-3): sama seperti daftar penerima, kondisi teks dikurung.
+                $q->where(function ($sub) use ($pola) {
+                    $sub->where('tahun', 'like', $pola)
+                        ->orWhere('tema_acara', 'like', $pola)
+                        ->orWhere('tempat_acara', 'like', $pola);
+                });
             });
 
         if (in_array($this->sortField, ['tahun', 'tanggal_penganugerahan', 'tema_acara'])) {

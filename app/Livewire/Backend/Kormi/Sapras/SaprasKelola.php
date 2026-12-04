@@ -18,6 +18,12 @@ class SaprasKelola extends Component
 {
     use WithPagination, WithFileUploads;
 
+    /**
+     * RONDE 8 butir 7 (M-13): satu daftar untuk nilai status_kondisi yang sah, dipakai rule
+     * form (rules()) dan aksi massal (bulkSetKondisi()) supaya keduanya tidak bisa berbeda.
+     */
+    public const KONDISI_DIIZINKAN = ['Baik', 'Perlu Renovasi', 'Dalam Pembangunan'];
+
     public string $mode = 'tabel'; // 'tabel' atau 'form'
     public string $tampilanMode = 'tabel'; // 'tabel' atau 'grid'
     public string $cari = '';
@@ -54,7 +60,7 @@ class SaprasKelola extends Component
             'nama_fasilitas'         => 'required|min:3|max:150',
             'kategori_fasilitas'     => 'required|string',
             'alamat_lengkap'         => 'required|min:5',
-            'status_kondisi'         => 'required|in:Baik,Perlu Renovasi,Dalam Pembangunan',
+            'status_kondisi'         => 'required|in:' . implode(',', self::KONDISI_DIIZINKAN),
             'jenis_olahraga_tersedia'=> 'required|string',
         ];
 
@@ -170,6 +176,16 @@ class SaprasKelola extends Component
     {
         if (empty($this->selectedSapras)) return;
 
+        // RONDE 8 butir 7 (M-13): nilai kondisi harus salah satu dari enum kolom. Tanpa penyaring
+        // ini, string apa pun dari permintaan Livewire ikut ditulis dan MySQL membalas
+        // truncated value / SQLSTATE -> HTTP 500 tanpa pesan yang bisa dipahami admin.
+        if (! in_array($kondisi, self::KONDISI_DIIZINKAN, true)) {
+            $this->addError('status_kondisi', 'Status kondisi harus salah satu dari: '
+                . implode(', ', self::KONDISI_DIIZINKAN) . '.');
+
+            return;
+        }
+
         SaprasModel::whereIn('id', $this->selectedSapras)->update(['status_kondisi' => $kondisi]);
         $count = count($this->selectedSapras);
         session()->flash('pesan', "Status kondisi {$count} fasilitas berhasil diubah menjadi {$kondisi}.");
@@ -183,11 +199,15 @@ class SaprasKelola extends Component
         $items = SaprasModel::whereIn('id', $this->selectedSapras)->get();
         $storage = app(StorageService::class);
 
+        // RONDE 8 butir 5 (M-8): baris dihapus lebih dulu, berkas dibersihkan setelahnya.
+        foreach ($items as $item) {
+            $item->delete();
+        }
+
         foreach ($items as $item) {
             if ($item->foto_url) {
                 $storage->hapusFile($item->foto_url);
             }
-            $item->delete();
         }
 
         $count = count($this->selectedSapras);
@@ -307,10 +327,14 @@ class SaprasKelola extends Component
     {
         $item = SaprasModel::findOrFail($id);
         $nama = $item->nama_fasilitas;
-        if ($item->foto_url) {
-            app(StorageService::class)->hapusFile($item->foto_url);
-        }
+        $foto = $item->foto_url;
+
+        // RONDE 8 butir 5 (M-8) — pola yang sama untuk Sapras: baris dulu, berkas sesudah.
         $item->delete();
+        if ($foto) {
+            app(StorageService::class)->hapusFile($foto);
+        }
+
         session()->flash('pesan', 'Fasilitas "' . $nama . '" berhasil dihapus.');
         $this->resetSelection();
     }

@@ -50,7 +50,7 @@ class Dashboard extends Component
 
         // 3. Komisi Inorga Breakdown
         $komisiStats = KomisiInorga::withCount('inorga')->get();
-        $komisiOtdaCount = $komisiStats->where('singkatan', 'OTDA')->first()?->inorga_count ?? 0;
+        $komisiOtkbCount = $komisiStats->where('singkatan', 'OTKB')->first()?->inorga_count ?? 0;
         $komisiOkkCount = $komisiStats->where('singkatan', 'OKK')->first()?->inorga_count ?? 0;
         $komisiOptCount = $komisiStats->where('singkatan', 'OPT')->first()?->inorga_count ?? 0;
 
@@ -124,7 +124,7 @@ class Dashboard extends Component
             'prokerSelesai' => $prokerSelesai,
             'prokerRencana' => $prokerRencana,
             'overallProgressPct' => $overallProgressPct,
-            'komisiOtdaCount' => $komisiOtdaCount,
+            'komisiOtkbCount' => $komisiOtkbCount,
             'komisiOkkCount' => $komisiOkkCount,
             'komisiOptCount' => $komisiOptCount,
             'topInorga' => $topInorga,

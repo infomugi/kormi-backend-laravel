@@ -460,9 +460,13 @@ class DutaKelola extends Component
         $dutas = DutaOlahraga::whereIn('id', $this->selectedDuta)->get();
         $storage = app(StorageService::class);
 
+        // RONDE 8 butir 5 (M-8): baris dihapus dulu, berkas setelahnya (lihat hapus()).
+        foreach ($dutas as $duta) {
+            $duta->delete();
+        }
+
         foreach ($dutas as $duta) {
             $storage->hapusFile($duta->foto_url);
-            $duta->delete();
         }
 
         $this->resetSelection();
@@ -594,8 +598,13 @@ class DutaKelola extends Component
     {
         $d = DutaOlahraga::findOrFail($id);
         $nama = $d->nama_lengkap;
-        app(StorageService::class)->hapusFile($d->foto_url);
+        $foto = $d->foto_url;
+
+        // RONDE 8 butir 5 (M-8): state basis data lebih dulu, objek dibersihkan setelah DELETE
+        // berhasil supaya kegagalan tulis tidak menyisakan tautan foto yang sudah mati.
         $d->delete();
+        app(StorageService::class)->hapusFile($foto);
+
         session()->flash('pesan', 'Duta Olahraga "' . $nama . '" berhasil dihapus.');
     }
 

@@ -3,6 +3,7 @@
 namespace App\Livewire\Backend\Kormi\Organisasi;
 
 use App\Models\Kormi\VisiMisiModel;
+use App\Support\Pencarian;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -211,9 +212,13 @@ class VisiMisiKelola extends Component
                     $q->where('status_tampil', false);
                 }
             })
-            ->when($this->cari, fn($q) => $q->where('konten', 'like', "%{$this->cari}%")
-                ->orWhere('jenis', 'like', "%{$this->cari}%")
-                ->orWhere('ikon', 'like', "%{$this->cari}%"));
+            // RONDE 8 butir 6 (M-3): orWhere tanpa kurung membatalkan filterJenis + statusFilter
+            // begitu kata kunci diisi. Kondisi teks dikurung dan wildcard di-escape.
+            ->when(Pencarian::polaLike($this->cari), fn($q, string $pola) => $q->where(
+                fn($sub) => $sub->where('konten', 'like', $pola)
+                    ->orWhere('jenis', 'like', $pola)
+                    ->orWhere('ikon', 'like', $pola)
+            ));
 
         if (in_array($this->sortField, ['urutan', 'jenis', 'konten', 'status_tampil', 'created_at'])) {
             $query->orderBy($this->sortField, $this->sortDirection);

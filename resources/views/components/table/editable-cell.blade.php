@@ -101,7 +101,7 @@
     <div 
         x-show="editing" 
         x-cloak
-        @click.outside="saveEdit()"
+        @click.outside="if (editing) saveEdit()"
         @keydown.escape.prevent="cancelEdit()"
         class="relative flex items-center gap-1.5 z-20"
     >

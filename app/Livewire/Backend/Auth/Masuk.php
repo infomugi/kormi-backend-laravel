@@ -33,21 +33,48 @@ class Masuk extends Component
         $this->showPassword = !$this->showPassword;
     }
 
+    /**
+     * Jalur pintas login untuk pemeriksaan lokal pemilik repositori.
+     *
+     * AMAN (RONDE 6 / B-1): sebelumnya metode ini adalah publik Livewire method di halaman
+     * /admin/masuk, jadi siapa pun yang belum login bisa memanggilnya dan langsung naik
+     * sebagai akun pertama di sys_pengguna. Tiga lapis pembatas sekarang:
+     *   1. abort_unless() di baris pertama — di luar blok try agar HttpException tidak
+     *      tertangkap dan tetap mengirim 403, hanya lingkungan local/testing yang lolos;
+     *   2. fallback "Pengguna::first()" dihapus — bila admin@kormibdg.id tidak ada, yang
+     *      dicari adalah akun berpengaturan peran super administrator, bukan baris pertama;
+     *   3. isSuperAdmin() diperiksa terhadap objek yang benar-benar akan diloginkan, dan
+     *      status_aktif-nya ikut diperiksa agar akun nonaktif tidak bisa masuk diam-diam.
+     */
     public function directBypassLogin()
     {
+        abort_unless(app()->environment('local', 'testing'), 403);
+
         try {
-            $admin = \App\Models\Core\Pengguna::where('email', 'admin@kormibdg.id')->first();
+            $admin = \App\Models\Core\Pengguna::with('peran')
+                ->where('email', 'admin@kormibdg.id')
+                ->first();
+
             if (!$admin) {
-                $admin = \App\Models\Core\Pengguna::first();
+                $admin = \App\Models\Core\Pengguna::with('peran')
+                    ->where('status_aktif', true)
+                    ->whereHas('peran', function ($q) {
+                        $q->whereIn('slug', ['super-admin', 'superadmin', 'admin']);
+                    })
+                    ->orderBy('dibuat_pada')
+                    ->first();
             }
 
-            if ($admin) {
-                Auth::login($admin, false); // false = don't use remember_token cookie
-                session()->regenerate();
-                return redirect()->to(route('admin.dashboard'));
+            if (!$admin || !$admin->isSuperAdmin()) {
+                $this->addError('email', 'Jalur pintas hanya tersedia untuk akun super administrator yang aktif.');
+
+                return;
             }
 
-            $this->addError('email', 'Akun admin belum ditemukan di database.');
+            Auth::login($admin, false); // false = don't use remember_token cookie
+            session()->regenerate();
+
+            return redirect()->to(route('admin.dashboard'));
         } catch (\Throwable $e) {
             $this->addError('email', 'Terjadi kesalahan sistem saat proses masuk: ' . $e->getMessage());
         }

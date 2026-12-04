@@ -94,6 +94,15 @@ return [
             'throw' => true,
             'report' => false,
             'visibility' => 'private',
+            // Batas waktu wajib: tanpa ini permintaan ke host yang tidak menjawab
+            // menunggu sampai cURL menyerah (menit), dan karena session driver file
+            // mengunci satu sesi per pengguna, seluruh halaman admin ikut membeku.
+            'connect_timeout' => (float) env('STORAGE_CONNECT_TIMEOUT', 3),
+            'timeout' => (float) env('STORAGE_TIMEOUT', 15),
+            'retries' => [
+                'max_attempts' => (int) env('STORAGE_MAX_ATTEMPTS', 2),
+                'mode' => 'standard',
+            ],
         ],
 
     ],

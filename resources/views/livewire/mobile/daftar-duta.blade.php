@@ -278,7 +278,7 @@
                         <div class="kd-section-head">
                             <div>
                                 <h3>Profil Duta Olahraga</h3>
-                                <p>Kategori pembinaan, rekam jejak, dan pas foto resmi.</p>
+                                <p>Kategori pembinaan, rekam jejak, rekening honorarium, dan pas foto resmi.</p>
                             </div>
                             <span class="kd-badge">Profil</span>
                         </div>
@@ -328,6 +328,33 @@
                                 <input id="m-akun_instagram" type="text" wire:model="akun_instagram" class="kd-input kd-input--prefix" placeholder="nama_instagram" maxlength="100">
                             </div>
                             @error('akun_instagram')<p class="kd-error">{{ $message }}</p>@enderror
+                        </div>
+
+                        <div class="kd-group">
+                            <div class="kd-label-row">
+                                <label class="kd-label" for="m-nama_bank">Nama Bank <span class="kd-req">*</span></label>
+                            </div>
+                            <div class="kd-control">
+                                <select id="m-nama_bank" wire:model="nama_bank" class="kd-select">
+                                    <option value="">Pilih bank</option>
+                                    @foreach($daftarBank as $bank)
+                                        <option value="{{ $bank }}">{{ $bank }}</option>
+                                    @endforeach
+                                </select>
+                                <span class="kd-icon"><i data-lucide="chevron-down"></i></span>
+                            </div>
+                            @error('nama_bank')<p class="kd-error">{{ $message }}</p>@enderror
+                        </div>
+
+                        <div class="kd-group">
+                            <div class="kd-label-row">
+                                <label class="kd-label" for="m-nomor_rekening">Nomor Rekening <span class="kd-req">*</span></label>
+                            </div>
+                            <div class="kd-control">
+                                <input id="m-nomor_rekening" type="text" inputmode="numeric" wire:model="nomor_rekening" class="kd-input" placeholder="Contoh: 1234567890" maxlength="25" autocomplete="off">
+                                <span class="kd-icon"><i data-lucide="credit-card"></i></span>
+                            </div>
+                            @error('nomor_rekening')<p class="kd-error">{{ $message }}</p>@enderror
                         </div>
 
                         <div class="kd-group">
@@ -408,6 +435,10 @@
                             <div class="kd-summary-row">
                                 <span>Kontak</span>
                                 <strong>{{ $nomor_telepon ?: '-' }} &bull; {{ $email ?: '-' }}</strong>
+                            </div>
+                            <div class="kd-summary-row">
+                                <span>Bank / Rekening</span>
+                                <strong>{{ $nama_bank ?: '-' }} &bull; {{ $nomor_rekening ?: '-' }}</strong>
                             </div>
                             <div class="kd-summary-row">
                                 <span>Kategori Duta</span>

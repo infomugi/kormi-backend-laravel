@@ -4,6 +4,7 @@ namespace App\Livewire\Backend\Kormi\Organisasi;
 
 use App\Models\Kormi\LinimasaSejarah;
 use App\Services\StorageService;
+use App\Support\Pencarian;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -242,9 +243,14 @@ class SejarahKelola extends Component
                     $q->where('status_tampil', false);
                 }
             })
-            ->when($this->cari, fn($q) => $q->where('judul', 'like', "%{$this->cari}%")
-                ->orWhere('tahun', 'like', "%{$this->cari}%")
-                ->orWhere('deskripsi', 'like', "%{$this->cari}%"));
+            // RONDE 8 butir 6 (M-3): orWhere tanpa kurung menempel pada WHERE statusFilter,
+            // sehingga begitu ada kata kunci seluruh linimasa ikut muncul (filter "Tampil"
+            // batal). Kondisi teks dikurung + wildcard di-escape lewat Pencarian::polaLike().
+            ->when(Pencarian::polaLike($this->cari), fn($q, string $pola) => $q->where(
+                fn($sub) => $sub->where('judul', 'like', $pola)
+                    ->orWhere('tahun', 'like', $pola)
+                    ->orWhere('deskripsi', 'like', $pola)
+            ));
 
         if (in_array($this->sortField, ['urutan', 'tahun', 'judul', 'status_tampil', 'created_at'])) {
             $query->orderBy($this->sortField, $this->sortDirection);

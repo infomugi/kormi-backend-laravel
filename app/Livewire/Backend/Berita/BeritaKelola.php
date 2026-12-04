@@ -6,6 +6,7 @@ use App\Models\Content\Berita;
 use App\Models\Content\KategoriBerita;
 use App\Models\Core\Pengguna;
 use App\Services\StorageService;
+use App\Support\Slug;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -89,7 +90,13 @@ class BeritaKelola extends Component
     public ?string $hapusJudul = null;
 
     public bool $tampilkanModalPratinjau = false;
-    public ?Berita $pratinjauBerita = null;
+
+    /**
+     * Hanya id yang disimpan di snapshot. Menyimpan objek Berita membuat Livewire
+     * meng-hydrate ulang model pada setiap permintaan; kalau barisnya terhapus di tab
+     * lain, hydrate gagal dan seluruh aksi komponen berikutnya ikut mati (pola M-11).
+     */
+    public ?string $pratinjauId = null;
 
     public bool $tampilkanModalKategori = false;
     public string $kategoriBaruNama = '';
@@ -286,16 +293,17 @@ class BeritaKelola extends Component
     {
         if (empty($this->selectedBerita)) return;
 
-        $count = count($this->selectedBerita);
-        $beritas = Berita::whereIn('id', $this->selectedBerita)->get();
-        $storage = app(StorageService::class);
+        // Satu pernyataan, tanpa panggilan MinIO per baris. Sebelumnya setiap artikel
+        // memicu satu permintaan hapus berkas, sehingga memilih sepuluh baris bisa
+        // menahan permintaan Livewire puluhan detik saat endpoint storage lambat.
+        $jumlah = Berita::whereIn('id', $this->selectedBerita)->delete();
 
-        foreach ($beritas as $b) {
-            $storage->hapusFile($b->gambar_utama);
-            $b->delete();
+        if ($jumlah > 0) {
+            session()->flash('pesan', $jumlah . ' artikel berita dipindahkan ke tempat sampah.');
+        } else {
+            session()->flash('pesan', 'Artikel terpilih sudah tidak ada di sistem, daftar telah diperbarui.');
         }
 
-        session()->flash('pesan', $count . ' artikel berita berhasil dihapus dari sistem!');
         $this->resetSelection();
     }
 
@@ -338,6 +346,15 @@ class BeritaKelola extends Component
     {
         $this->validate();
 
+        // Baris target diperiksa sebelum berkas diunggah supaya snapshot basi tidak
+        // meninggalkan gambar yatim di bucket.
+        if ($this->beritaId && ! Berita::find($this->beritaId)) {
+            $this->kembaliKeTabel();
+            session()->flash('pesan', 'Artikel yang sedang dibuka sudah dihapus, silakan muat ulang daftar.');
+
+            return;
+        }
+
         /** @var StorageService $storage */
         $storage = app(StorageService::class);
 
@@ -369,15 +386,13 @@ class BeritaKelola extends Component
             $pathGambar = $pathBaru;
         }
 
-        // Generate slug unik jika duplikat
-        $finalSlug = Str::slug($this->slug ?: $this->judul);
-        $slugCount = Berita::where('slug', $finalSlug)
-            ->when($this->beritaId, fn($q) => $q->where('id', '!=', $this->beritaId))
-            ->count();
-
-        if ($slugCount > 0) {
-            $finalSlug .= '-' . rand(100, 999);
-        }
+        // Generate slug unik jika duplikat.
+        //
+        // BER-1 (Ronde 6): sebelumnya pengecekan hanya memakai Berita::where('slug', ...)
+        // sehingga baris yang masih ada di tempat sampah (SoftDeletes) tidak terlihat,
+        // lalu solusinya menempelkan rand(100,999) yang tetap bisa bentrok. Kolom slug punya
+        // index UNIQUE di database, jadi tabrakan berakhir sebagai HTTP 500 tanpa pesan.
+        $finalSlug = Berita::slugUnik($this->slug ?: $this->judul, $this->beritaId);
 
         $tanggalPublikasi = $this->tanggal_publikasi 
             ? Carbon::parse($this->tanggal_publikasi) 
@@ -397,15 +412,26 @@ class BeritaKelola extends Component
             'tanggal_publikasi' => $tanggalPublikasi,
         ];
 
+        // Copy flash harus mengikuti status yang benar-benar tersimpan: "Terbitkan" dan
+        // "Simpan Draf" memakai method simpan() yang sama.
+        $labelStatus = match ($this->status_publikasi) {
+            'published' => 'diterbitkan',
+            'archived'  => 'disimpan sebagai arsip',
+            default     => 'disimpan sebagai draf',
+        };
+
         if ($this->beritaId) {
             $berita = Berita::findOrFail($this->beritaId);
             $berita->update($data);
-            session()->flash('pesan', 'Berita "' . Str::limit($this->judul, 40) . '" berhasil diperbarui!');
+            $keteranganStatus = $this->status_publikasi === 'published'
+                ? ''
+                : ' (status: ' . $labelStatus . ')';
+            session()->flash('pesan', 'Berita "' . Str::limit($this->judul, 40) . '" berhasil diperbarui' . $keteranganStatus . '!');
         } else {
             $data['id']             = (string) Str::uuid();
             $data['jumlah_dilihat'] = 0;
             Berita::create($data);
-            session()->flash('pesan', 'Berita baru "' . Str::limit($this->judul, 40) . '" berhasil diterbitkan!');
+            session()->flash('pesan', 'Berita baru "' . Str::limit($this->judul, 40) . '" berhasil ' . $labelStatus . '!');
         }
 
         $this->kembaliKeTabel();
@@ -419,9 +445,31 @@ class BeritaKelola extends Component
 
     // ==========================================
 
+    /**
+     * Ambil artikel atau laporkan bahwa barisnya sudah hilang (klik kedua, snapshot basi,
+     * atau baris dihapus di tab lain). findOrFail() berubah menjadi HTTP 500 di tengah
+     * permintaan Livewire: spinner berhenti berputar dan aksi berikutnya ikut mati.
+     */
+    private function cariBerita(string $id): ?Berita
+    {
+        $berita = Berita::find($id);
+
+        if (! $berita) {
+            session()->flash('pesan', 'Artikel tersebut sudah tidak ada di sistem, daftar telah diperbarui.');
+            $this->resetSelection();
+        }
+
+        return $berita;
+    }
+
     public function toggleUnggulan(string $id): void
     {
-        $berita = Berita::findOrFail($id);
+        $berita = $this->cariBerita($id);
+
+        if (! $berita) {
+            return;
+        }
+
         $berita->status_unggulan = !$berita->status_unggulan;
         $berita->save();
 
@@ -431,7 +479,11 @@ class BeritaKelola extends Component
 
     public function updateFieldInline(string $id, string $field, $value): void
     {
-        $berita = Berita::findOrFail($id);
+        $berita = $this->cariBerita($id);
+
+        if (! $berita) {
+            return;
+        }
 
         if (!in_array($field, ['judul', 'ringkasan', 'kategori_id', 'status_publikasi', 'jumlah_dilihat', 'status_unggulan'])) {
             return;
@@ -444,8 +496,9 @@ class BeritaKelola extends Component
                 return;
             }
             $berita->judul = $value;
-            // Update slug jika berita belum pernah diubah manual
-            $berita->slug = Str::slug($value);
+            // Update slug jika berita belum pernah diubah manual. Slug ikut dibuat ulang
+            // agar tidak menabrak index UNIQUE media_berita.slug (BER-1).
+            $berita->slug = Berita::slugUnik($value, $berita->id);
         } elseif ($field === 'ringkasan') {
             $berita->ringkasan = trim((string) $value);
         } elseif ($field === 'kategori_id') {
@@ -464,12 +517,30 @@ class BeritaKelola extends Component
         }
 
         $berita->save();
-        session()->flash('pesan', 'Berhasil memperbarui ' . ucwords(str_replace('_', ' ', $field)) . ' untuk berita "' . Str::limit($berita->judul, 30) . '"');
+
+        // Copy mengikuti nilai yang benar-benar tersimpan, bukan hanya nama kolomnya.
+        $labelKolom = str_replace('_', ' ', $field);
+        if ($field === 'status_publikasi') {
+            $labelKolom = 'status publikasi menjadi ' . match ($berita->status_publikasi) {
+                'published' => 'Terbit',
+                'archived'  => 'Arsip',
+                default     => 'Draf',
+            };
+        } else {
+            $labelKolom = ucwords($labelKolom);
+        }
+
+        session()->flash('pesan', 'Berhasil memperbarui ' . $labelKolom . ' untuk berita "' . Str::limit($berita->judul, 30) . '"');
     }
 
     public function toggleStatus(string $id): void
     {
-        $berita = Berita::findOrFail($id);
+        $berita = $this->cariBerita($id);
+
+        if (! $berita) {
+            return;
+        }
+
         $nextStatus = match ($berita->status_publikasi) {
             'published' => 'draft',
             'draft'     => 'published',
@@ -489,12 +560,16 @@ class BeritaKelola extends Component
 
     public function duplikatBerita(string $id): void
     {
-        $sumber = Berita::findOrFail($id);
-        
+        $sumber = $this->cariBerita($id);
+
+        if (! $sumber) {
+            return;
+        }
+
         $duplikat = $sumber->replicate();
         $duplikat->id = (string) Str::uuid();
         $duplikat->judul = '[Salinan] ' . $sumber->judul;
-        $duplikat->slug = Str::slug($duplikat->judul) . '-' . rand(100, 999);
+        $duplikat->slug = Berita::slugUnik($duplikat->judul);
         $duplikat->status_publikasi = 'draft';
         $duplikat->status_unggulan = false;
         $duplikat->jumlah_dilihat = 0;
@@ -506,7 +581,14 @@ class BeritaKelola extends Component
 
     public function konfirmasiHapus(string $id): void
     {
-        $berita = Berita::findOrFail($id);
+        $berita = $this->cariBerita($id);
+
+        if (! $berita) {
+            $this->batalHapus();
+
+            return;
+        }
+
         $this->hapusId = $berita->id;
         $this->hapusJudul = $berita->judul;
         $this->tampilkanModalHapus = true;
@@ -523,33 +605,46 @@ class BeritaKelola extends Component
     {
         if ($this->hapusId) {
             $this->hapus($this->hapusId);
-            $this->batalHapus();
         }
+
+        $this->batalHapus();
     }
 
     public function hapus(string $id): void
     {
-        $berita = Berita::findOrFail($id);
-        $judul  = $berita->judul;
+        $berita = $this->cariBerita($id);
 
-        // Hapus gambar dari MinIO
-        app(StorageService::class)->hapusFile($berita->gambar_utama);
+        if (! $berita) {
+            return;
+        }
 
+        $judul = $berita->judul;
+
+        // SoftDeletes: baris hanya dipindah ke tempat sampah (dihapus_pada), jadi berkas
+        // gambar TIDAK boleh ikut dihapus di sini — restore akan menemukan baris tanpa
+        // gambar. Panggilan MinIO juga pernah menahan permintaan Livewire berdetik-detik
+        // saat endpoint penyimpanan tidak terjangkau, dan kunci session membuat seluruh
+        // halaman admin ikut membeku.
         $berita->delete();
-        session()->flash('pesan', 'Berita "' . Str::limit($judul, 35) . '" berhasil dihapus dari sistem.');
+
+        session()->flash('pesan', 'Berita "' . Str::limit($judul, 35) . '" berhasil dipindahkan ke tempat sampah.');
         $this->resetSelection();
     }
 
     // Modal Live Preview
     public function bukaModalPratinjau(string $id): void
     {
-        $this->pratinjauBerita = Berita::with('kategori', 'penulis')->findOrFail($id);
+        if (! $this->cariBerita($id)) {
+            return;
+        }
+
+        $this->pratinjauId = $id;
         $this->tampilkanModalPratinjau = true;
     }
 
     public function tutupModalPratinjau(): void
     {
-        $this->pratinjauBerita = null;
+        $this->pratinjauId = null;
         $this->tampilkanModalPratinjau = false;
     }
 
@@ -581,7 +676,10 @@ class BeritaKelola extends Component
         $kategori = KategoriBerita::create([
             'id'             => (string) Str::uuid(),
             'nama_kategori'  => trim($this->kategoriBaruNama),
-            'slug'           => Str::slug($this->kategoriBaruNama),
+            // RONDE 8 butir 8: media_kategori_berita.slug berindex UNIQUE. Nama yang berbeda
+            // tapi slug-nya sama ("Kantin Seni" vs "kantin-seni") dulu membalas 1062 = HTTP 500;
+            // sekarang memperoleh sufiks -2/-3.
+            'slug'           => Slug::unik('media_kategori_berita', $this->kategoriBaruNama, null, 'slug', 100),
             'kode_warna_hex' => $this->kategoriBaruWarna ?: '#4f46e5',
         ]);
 
@@ -639,10 +737,17 @@ class BeritaKelola extends Component
         $totalViews     = (int) Berita::sum('jumlah_dilihat');
         $rataRataViews  = $totalBerita > 0 ? round($totalViews / $totalBerita) : 0;
 
+        // Model dibaca saat render, bukan disimpan di snapshot, supaya baris yang dihapus
+        // tab lain hanya membuat modal hilang — bukan seluruh komponen mati.
+        $pratinjauBerita = $this->tampilkanModalPratinjau && $this->pratinjauId
+            ? Berita::with('kategori', 'penulis')->find($this->pratinjauId)
+            : null;
+
         return view('livewire.backend.berita.berita-kelola', [
             'kategoriList'   => $kategoriList,
             'penulisList'    => $penulisList,
             'beritaList'     => $beritaList,
+            'pratinjauBerita' => $pratinjauBerita,
             'totalBerita'    => $totalBerita,
             'totalPublished' => $totalPublished,
             'totalDraft'     => $totalDraft,

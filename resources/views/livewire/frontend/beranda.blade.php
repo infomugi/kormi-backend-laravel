@@ -269,7 +269,7 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
                 @foreach($komisiList as $komisi)
                     @php
-                        $isTradisional = str_contains(strtolower($komisi->nama_komisi), 'tradisional') || $komisi->singkatan === 'OTDA';
+                        $isTradisional = str_contains(strtolower($komisi->nama_komisi), 'tradisional') || $komisi->singkatan === 'OTKB';
                         $isKebugaran = str_contains(strtolower($komisi->nama_komisi), 'kesehatan') || $komisi->singkatan === 'OKK';
                         $bgGradient = $isTradisional ? 'from-emerald-600 to-teal-800' : ($isKebugaran ? 'from-blue-600 to-indigo-800' : 'from-amber-600 to-orange-800');
                         $iconName = $isTradisional ? 'flag' : ($isKebugaran ? 'heart-pulse' : 'compass');

@@ -4,6 +4,8 @@ namespace App\Livewire\Backend\Pengaturan;
 
 use App\Models\Core\Menu;
 use App\Models\Core\Peran;
+use App\Support\Pencarian;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -56,9 +58,63 @@ class MenuKelola extends Component
 
     protected $messages = [
         'nama.required' => 'Nama / Label menu wajib diisi.',
+        'nama.min' => 'Nama / Label menu minimal :min karakter.',
+        'nama.max' => 'Nama / Label menu maksimal :max karakter.',
         'tautan.required' => 'Tautan / URL menu wajib diisi.',
+        'tautan.max' => 'Tautan / URL menu maksimal :max karakter.',
         'grup.required' => 'Grup lokasi menu wajib dipilih.',
+        'grup.in' => 'Grup lokasi menu tidak dikenali.',
+        'induk_id.exists' => 'Induk menu yang dipilih tidak ditemukan.',
+        'icon.max' => 'Nama ikon maksimal :max karakter.',
+        'target.required' => 'Target tautan wajib dipilih.',
+        'target.in' => 'Target tautan harus _self (tab sama) atau _blank (tab baru).',
+        'urutan.required' => 'Urutan wajib diisi dengan angka.',
+        'urutan.integer' => 'Urutan harus berupa bilangan bulat.',
+        'urutan.min' => 'Urutan tidak boleh negatif.',
+        'badge.max' => 'Badge maksimal :max karakter.',
+        'hak_akses.max' => 'Hak akses maksimal :max karakter.',
+        'deskripsi.max' => 'Deskripsi maksimal :max karakter.',
     ];
+
+    /**
+     * Label kolom untuk pesan validasi (Laravel memakai :attribute di dalam pesan).
+     */
+    public function validationAttributes(): array
+    {
+        return [
+            'nama' => 'Nama / Label menu',
+            'tautan' => 'Tautan / URL menu',
+            'grup' => 'Grup lokasi menu',
+            'induk_id' => 'Induk menu',
+            'icon' => 'Ikon',
+            'target' => 'Target tautan',
+            'urutan' => 'Urutan',
+            'badge' => 'Badge',
+            'hak_akses' => 'Hak akses',
+            'deskripsi' => 'Deskripsi',
+        ];
+    }
+
+    /**
+     * Hook properti `pencarian` (kotak cari di halaman).
+     *
+     * Saat mencari, daftar ditampilkan datar (tanpa tingkatan). Pilihan massal yang dibuat
+     * sebelum pencarian mengacu pada baris yang mungkin tidak terlihat lagi, jadi selection
+     * dibersihkan begitu kata kunci berubah supaya "Hapus terpilih" tidak mengenai baris di
+     * luar hasil yang sedang tampil.
+     */
+    public function updatedPencarian(string $value): void
+    {
+        $this->selectedIds = [];
+        $this->selectAll = false;
+    }
+
+    /** Pindah grup lokasi: hasil tampil berubah total, jadi selection ikut dibersihkan. */
+    public function updatedGrup(string $value): void
+    {
+        $this->selectedIds = [];
+        $this->selectAll = false;
+    }
 
     public function setGrup(string $grup): void
     {
@@ -194,13 +250,40 @@ class MenuKelola extends Component
     {
         $allowedFields = ['nama', 'tautan', 'icon', 'target', 'badge', 'urutan'];
         if (!in_array($field, $allowedFields)) {
+            session()->flash('error', 'Kolom menu tersebut tidak dapat diubah langsung dari tabel.');
+
             return;
         }
 
         $menu = Menu::find($id);
-        if (!$menu) return;
+        if (!$menu) {
+            session()->flash('error', 'Menu yang ingin diubah tidak ditemukan — mungkin baru saja dihapus.');
 
-        if ($field === 'nama' && empty(trim((string)$value))) {
+            return;
+        }
+
+        if (is_string($value)) {
+            $value = trim($value);
+        }
+
+        // Satu kolom diuji memakai aturan rules() yang sama dengan form modal, supaya edit
+        // inline tidak bisa menyimpan nilai yang akan ditolak form (nama kosong, urutan huruf).
+        // Nilai yang diuji adalah nilai yang baru diketik, bukan properti modal, sehingga
+        // isi form yang sedang terbuka tidak ikut terbilas.
+        $validator = Validator::make(
+            [$field => $value],
+            [$field => $this->rules()[$field]],
+            array_filter(
+                $this->messages,
+                static fn (string $kunci): bool => str_starts_with($kunci, $field . '.'),
+                ARRAY_FILTER_USE_KEY
+            ),
+            $this->validationAttributes()
+        );
+
+        if ($validator->fails()) {
+            session()->flash('error', 'Perubahan tidak disimpan: ' . $validator->errors()->first($field));
+
             return;
         }
 
@@ -208,11 +291,10 @@ class MenuKelola extends Component
             $value = (int) $value;
         }
 
-        $menu->update([
-            $field => is_string($value) ? trim($value) : $value
-        ]);
+        $menu->update([$field => $value]);
 
         $this->inlineSuccessId = $id;
+        session()->flash('success', "Perubahan pada menu '{$menu->nama}' tersimpan.");
         $this->dispatch('menu-inline-updated', id: $id, field: $field);
     }
 
@@ -319,7 +401,12 @@ class MenuKelola extends Component
     // ==========================================
     public function bulkHapus(): void
     {
-        if (empty($this->selectedIds)) return;
+        if (empty($this->selectedIds)) {
+            $this->selectAll = false;
+            session()->flash('error', 'Pilih minimal satu menu yang akan dihapus.');
+
+            return;
+        }
 
         $count = count($this->selectedIds);
         Menu::whereIn('id', $this->selectedIds)->delete();
@@ -332,7 +419,12 @@ class MenuKelola extends Component
 
     public function bulkToggleStatus(bool $status): void
     {
-        if (empty($this->selectedIds)) return;
+        if (empty($this->selectedIds)) {
+            $this->selectAll = false;
+            session()->flash('error', 'Pilih minimal satu menu yang akan ' . ($status ? 'diaktifkan' : 'dinonaktifkan') . '.');
+
+            return;
+        }
 
         Menu::whereIn('id', $this->selectedIds)->update(['status_aktif' => $status]);
         $statusText = $status ? 'diaktifkan' : 'dinonaktifkan';
@@ -368,12 +460,13 @@ class MenuKelola extends Component
 
         $query = Menu::grup($this->grup);
 
-        if ($this->pencarian) {
-            $term = '%' . strtolower(trim($this->pencarian)) . '%';
-            $query->where(function ($q) use ($term) {
-                $q->whereRaw('LOWER(nama) LIKE ?', [$term])
-                  ->orWhereRaw('LOWER(tautan) LIKE ?', [$term])
-                  ->orWhereRaw('LOWER(badge) LIKE ?', [$term]);
+        $polaCari = Pencarian::polaLower($this->pencarian);
+
+        if ($polaCari !== null) {
+            $query->where(function ($q) use ($polaCari) {
+                $q->whereRaw('LOWER(nama) LIKE ?', [$polaCari])
+                  ->orWhereRaw('LOWER(tautan) LIKE ?', [$polaCari])
+                  ->orWhereRaw('LOWER(badge) LIKE ?', [$polaCari]);
             });
             $menus = $query->orderBy('urutan')->get();
         } else {

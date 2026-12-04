@@ -6,6 +6,7 @@ use App\Models\Content\Berita;
 use App\Models\Content\KategoriBerita;
 use App\Models\Core\Pengguna;
 use App\Services\StorageService;
+use App\Support\Slug;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -228,7 +229,7 @@ class BeritaForm extends Component
                     "SOREANG, " . Carbon::now()->translatedFormat('d F Y') . " — KORMI Kabupaten Bandung merilis pernyataan resmi terkait langkah-langkah percepatan pembinaan keolahragaan masyarakat.\n\n" .
                     "## Poin-Poin Utama Kebijakan:\n" .
                     "1. Penguatan kelembagaan 31 Koordinator Kecamatan (Kordik).\n" .
-                    "2. Pemasalan program olahraga tradisional (OTDA), kebugaran (OKK), dan petualangan (OPT) hingga tingkat desa.\n" .
+                    "2. Pemasalan program olahraga tradisional (OTKB), kebugaran (OKK), dan petualangan (OPT) hingga tingkat desa.\n" .
                     "3. Standardisasi sertifikasi juri dan instruktur SDI berlisensi resmi.\n\n" .
                     "Sekretariat KORMI Kabupaten Bandung mengimbau seluruh Inorga terdaftar untuk terus mengoordinasikan agenda kerja agar selaras dengan target kebugaran nasional.";
                 break;
@@ -270,6 +271,17 @@ class BeritaForm extends Component
     {
         $this->validate();
 
+        // Halaman formulir bisa tetap terbuka setelah artikel dihapus dari tab lain.
+        // Tanpa pemeriksaan ini simpan() berakhir sebagai HTTP 500 pada findOrFail,
+        // dan gambar yang baru saja diunggah tertinggal yatim di bucket.
+        if ($this->beritaId && ! Berita::find($this->beritaId)) {
+            session()->flash('pesan', 'Artikel yang sedang dibuka sudah dihapus, formulir ditutup.');
+
+            $this->redirect(route('admin.berita'), navigate: true);
+
+            return;
+        }
+
         /** @var StorageService $storage */
         $storage = app(StorageService::class);
 
@@ -299,14 +311,10 @@ class BeritaForm extends Component
             $pathGambar = $pathBaru;
         }
 
-        $finalSlug = Str::slug($this->slug ?: $this->judul);
-        $slugCount = Berita::where('slug', $finalSlug)
-            ->when($this->beritaId, fn($q) => $q->where('id', '!=', $this->beritaId))
-            ->count();
-
-        if ($slugCount > 0) {
-            $finalSlug .= '-' . rand(100, 999);
-        }
+        // Slug dibuat lewat model (ikut melihat baris di tempat sampah) karena
+        // media_berita.slug berindex UNIQUE: rand(100,999) yang lama tetap bisa bentrok
+        // dan tabrakan berakhir sebagai HTTP 500 di tengah penyimpanan.
+        $finalSlug = Berita::slugUnik($this->slug ?: $this->judul, $this->beritaId);
 
         $tanggalPublikasi = $this->tanggal_publikasi 
             ? Carbon::parse($this->tanggal_publikasi) 
@@ -371,7 +379,9 @@ class BeritaForm extends Component
         $kat = KategoriBerita::create([
             'id'             => (string) Str::uuid(),
             'nama_kategori'  => trim($this->kategoriBaruNama),
-            'slug'           => Str::slug($this->kategoriBaruNama),
+            // RONDE 8 butir 8: slug kategori berindex UNIQUE — nama beda yang slug-nya sama
+            // sekarang mendapat sufiks -2/-3, bukan SQLSTATE[23000] (HTTP 500).
+            'slug'           => Slug::unik('media_kategori_berita', $this->kategoriBaruNama, null, 'slug', 100),
             'kode_warna_hex' => $this->kategoriBaruWarna ?: '#059669',
         ]);
 

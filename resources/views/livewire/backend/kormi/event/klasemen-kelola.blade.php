@@ -24,14 +24,24 @@
         color="amber"
     >
         <x-slot:actions>
-            <div class="flex items-center gap-2.5 bg-white px-3 py-1.5 rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs">
-                <span class="text-xs font-bold text-slate-500 shrink-0">Pilih Event:</span>
-                <div class="min-w-[220px]">
-                    <x-form.select wire:model.live="eventDipilih" size="sm">
-                        @foreach($eventList as $e)
-                            <option value="{{ $e->id }}">{{ $e->judul_event }} ({{ $e->tahun_edisi }})</option>
-                        @endforeach
-                    </x-form.select>
+            <div class="flex items-center gap-2.5">
+                <button type="button"
+                        wire:click="siapkanBarisKecamatan"
+                        wire:loading.attr="disabled"
+                        class="px-3 py-2 rounded-xl sm:rounded-2xl bg-white border border-slate-200/90 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer shadow-2xs"
+                        title="Menambahkan baris kosong untuk kecamatan yang belum memiliki entri pada event ini.">
+                    <span wire:loading.remove wire:target="siapkanBarisKecamatan">Siapkan baris kecamatan</span>
+                    <span wire:loading wire:target="siapkanBarisKecamatan">Memproses...</span>
+                </button>
+                <div class="flex items-center gap-2.5 bg-white px-3 py-1.5 rounded-xl sm:rounded-2xl border border-slate-200/90 shadow-2xs">
+                    <span class="text-xs font-bold text-slate-500 shrink-0">Pilih Event:</span>
+                    <div class="min-w-[220px]">
+                        <x-form.select wire:model.live="eventDipilih" size="sm">
+                            @foreach($eventList as $e)
+                                <option value="{{ $e->id }}">{{ $e->judul_event }} ({{ $e->tahun_edisi }})</option>
+                            @endforeach
+                        </x-form.select>
+                    </div>
                 </div>
             </div>
         </x-slot:actions>

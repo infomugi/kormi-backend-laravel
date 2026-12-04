@@ -54,9 +54,14 @@ class EventKelola extends Component
     public $uploadBanner = null;
     public $uploadLogo = null;
 
-    // Event Aktif yang sedang dibuka detailnya
+    // Event Aktif yang sedang dibuka detailnya.
+    //
+    // M-11 (Ronde 6): dulu ada properti public ?Event $activeEvent yang ikut tersinkron ke
+    // browser. Livewire menyimpan model sebagai reference, jadi bila event induk dihapus di
+    // sesi lain seluruh aksi berikutnya gagal lebih dulu (404/ModelNotFoundException) sebelum
+    // kode guard sempat jalan. Sekarang hanya id yang disinkron; objeknya dibaca ulang lewat
+    // eventAktif() dan diteruskan ke view dari render().
     public ?string $activeEventId = null;
-    public ?Event $activeEvent = null;
 
     // Form Cabang Lomba
     public ?string $editCabangId = null;
@@ -277,8 +282,43 @@ class EventKelola extends Component
     {
         $this->mode = 'tabel';
         $this->activeEventId = null;
-        $this->activeEvent = null;
         $this->resetInputEvent();
+    }
+
+    /**
+     * Event yang sedang dibuka, dibaca ulang dari database pada setiap render.
+     * Mengembalikan null bila barisnya sudah dihapus, jadi view detail dengan aman
+     * tidak menampilkan apa pun (blade: @if($mode === 'detail_event' && $activeEvent)).
+     */
+    protected function eventAktif(): ?Event
+    {
+        if (!$this->activeEventId) {
+            return null;
+        }
+
+        return Event::with(['kategoriEvent', 'cabang.inorga', 'jadwal'])->find($this->activeEventId);
+    }
+
+    /**
+     * Pintu keselamatan untuk aksi turunan (cabang lomba & jadwal).
+     *
+     * Tanpa ini, perubahan pada event yang sudah dihapus orang lain menghasilkan
+     * SQLSTATE[23000] foreign key atau 404 dari findOrFail(). Yang terjadi sekarang:
+     * modal ditutup, pengguna kembali ke daftar, dan flash Bahasa Indonesia muncul.
+     */
+    protected function pastikanEventAktifAda(): bool
+    {
+        if ($this->activeEventId && Event::where('id', $this->activeEventId)->exists()) {
+            return true;
+        }
+
+        $this->bukaModalCabang = false;
+        $this->bukaModalJadwal = false;
+        $this->mode = 'tabel';
+        $this->activeEventId = null;
+        session()->flash('pesan', 'Event sudah dihapus dari daftar, jadi perubahan tidak disimpan. Muat ulang halaman lalu pilih event lagi.');
+
+        return false;
     }
 
     // ==========================================
@@ -320,7 +360,6 @@ class EventKelola extends Component
     public function bukaDetailEvent(string $id): void
     {
         $this->activeEventId = $id;
-        $this->activeEvent = Event::with(['kategoriEvent', 'cabang.inorga', 'jadwal'])->findOrFail($id);
         $this->tabAktif = 'info';
         $this->mode = 'detail_event';
     }
@@ -488,6 +527,9 @@ class EventKelola extends Component
 
     public function simpanCabang(): void
     {
+        if (!$this->pastikanEventAktifAda()) {
+            return;
+        }
         $this->validate([
             'cabang_nama' => 'required|min:3|max:150',
             'cabang_inorga_id' => 'nullable|exists:kormi_inorga,id',
@@ -546,18 +588,19 @@ class EventKelola extends Component
 
         $this->bukaModalCabang = false;
         $this->resetInputCabang();
-        $this->activeEvent = Event::with(['kategoriEvent', 'cabang.inorga', 'jadwal'])->findOrFail($this->activeEventId);
     }
 
     public function hapusCabang(string $id): void
     {
+        if (!$this->pastikanEventAktifAda()) {
+            return;
+        }
         $cab = EventCabang::findOrFail($id);
         if ($cab->aturan_juknis_url) {
             app(StorageService::class)->hapusFile($cab->aturan_juknis_url);
         }
         $cab->delete();
         session()->flash('pesan_sub', 'Cabang lomba berhasil dihapus.');
-        $this->activeEvent = Event::with(['kategoriEvent', 'cabang.inorga', 'jadwal'])->findOrFail($this->activeEventId);
     }
 
     public function resetInputCabang(): void
@@ -599,12 +642,21 @@ class EventKelola extends Component
 
     public function simpanJadwal(): void
     {
+        if (!$this->pastikanEventAktifAda()) {
+            return;
+        }
+
         $this->validate([
+            // event_id wajib menunjuk baris yang masih hidup (FK event_jadwal.event_id).
+            'activeEventId'        => 'required|exists:event_kegiatan,id',
             'jadwal_nama_kegiatan' => 'required|min:3|max:200',
             'jadwal_fase'          => 'required|string|max:100',
             'jadwal_tanggal'       => 'required|date',
             'jadwal_tempat_arena'  => 'required|string|max:150',
             'jadwal_status'        => 'required|in:selesai,berlangsung,akan_datang',
+        ], [
+            'activeEventId.required' => 'Event belum dipilih. Tutup jendela ini lalu pilih event dari daftar.',
+            'activeEventId.exists'   => 'Event sudah dihapus dari daftar, jadi jadwal tidak disimpan. Muat ulang halaman lalu pilih event lagi.',
         ]);
 
         $data = [
@@ -630,14 +682,15 @@ class EventKelola extends Component
 
         $this->bukaModalJadwal = false;
         $this->resetInputJadwal();
-        $this->activeEvent = Event::with(['kategoriEvent', 'cabang.inorga', 'jadwal'])->findOrFail($this->activeEventId);
     }
 
     public function hapusJadwal(string $id): void
     {
+        if (!$this->pastikanEventAktifAda()) {
+            return;
+        }
         EventJadwal::findOrFail($id)->delete();
         session()->flash('pesan_sub', 'Jadwal berhasil dihapus.');
-        $this->activeEvent = Event::with(['kategoriEvent', 'cabang.inorga', 'jadwal'])->findOrFail($this->activeEventId);
     }
 
     public function resetInputJadwal(): void
@@ -673,13 +726,44 @@ class EventKelola extends Component
 
     public function simpanKategori(): void
     {
+        // M-5 (Ronde 6): event_kategori.slug berindex UNIQUE dan nilainya selalu diturunkan
+        // dari nama kategori. Dua nama yang menghasilkan slug sama (mis. "Futsal" dan
+        // "futsal ") dulu langsung berujung SQLSTATE[23000] 1062 = HTTP 500 tanpa pesan.
+        // Kembaran sekarang ditahan di validasi dengan pesan Bahasa Indonesia, dan nilai
+        // lama tidak tertimpa karena hanya baris lain yang dihitung.
+        $namaKategori = trim((string) $this->nama_kategori);
+        $slugBaru = Str::slug($namaKategori);
+
         $this->validate([
-            'nama_kategori' => 'required|min:3|max:100',
+            'nama_kategori' => [
+                'required',
+                'min:3',
+                'max:100',
+                function (string $atribut, $nilai, callable $galat) use ($slugBaru): void {
+                    if ($slugBaru === '') {
+                        $galat('Nama kategori harus memuat huruf atau angka agar tautannya bisa dibuat.');
+
+                        return;
+                    }
+
+                    $sudahPakai = KategoriEvent::where('slug', $slugBaru)
+                        ->when($this->editKategoriId, fn($q) => $q->where('id', '!=', $this->editKategoriId))
+                        ->exists();
+
+                    if ($sudahPakai) {
+                        $galat('Kategori dengan tautan "' . $slugBaru . '" sudah ada. Gunakan nama lain.');
+                    }
+                },
+            ],
+        ], [
+            'nama_kategori.required' => 'Nama kategori wajib diisi.',
+            'nama_kategori.min'      => 'Nama kategori minimal :min karakter.',
+            'nama_kategori.max'      => 'Nama kategori maksimal :max karakter.',
         ]);
 
         $data = [
-            'nama_kategori' => trim($this->nama_kategori),
-            'slug'          => Str::slug($this->nama_kategori),
+            'nama_kategori' => $namaKategori,
+            'slug'          => $slugBaru,
         ];
 
         if ($this->editKategoriId) {
@@ -720,6 +804,7 @@ class EventKelola extends Component
         $totalCabang = EventCabang::count();
 
         return view('livewire.backend.kormi.event.event-kelola', [
+            'activeEvent'   => $this->eventAktif(),
             'eventList'     => $eventList,
             'kategoriList'  => $kategoriList,
             'inorgaList'    => $inorgaList,

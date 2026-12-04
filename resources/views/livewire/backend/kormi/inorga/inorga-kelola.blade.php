@@ -24,7 +24,7 @@
             <!-- 1. HEADER & PRIMARY ACTION -->
             <x-table.header
                 title="Kelola Induk Organisasi Olahraga"
-                subtitle="Data Inorga terdaftar di bawah 3 Komisi Resmi KORMI: OTDA (Tradisional), OKK (Kebugaran), dan OPT (Petualangan)."
+                subtitle="Data Inorga terdaftar di bawah 3 Komisi Resmi KORMI: OTKB (Tradisional), OKK (Kebugaran), dan OPT (Petualangan)."
                 badge="Kelembagaan & Anggota • Induk Olahraga (INORGA)"
                 icon="shapes"
                 color="amber"
@@ -387,7 +387,7 @@
                                         <select 
                                             wire:change="updateFieldInline('{{ $ino->id }}', 'komisi_id', $event.target.value)"
                                             class="text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded-full border cursor-pointer focus:outline-none focus:ring-1 focus:ring-amber-500 {{ match($ino->komisi->singkatan ?? '') {
-                                                'OTDA' => 'bg-amber-50 text-amber-700 border-amber-200',
+                                                'OTKB' => 'bg-amber-50 text-amber-700 border-amber-200',
                                                 'OKK' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
                                                 'OPT' => 'bg-indigo-50 text-indigo-700 border-indigo-200',
                                                 default => 'bg-slate-100 text-slate-700 border-slate-200'
@@ -546,7 +546,7 @@
                                     @php
                                         $komisiSingkat = $ino->komisi->singkatan ?? '';
                                         $komisiColor = match($komisiSingkat) {
-                                            'OTDA' => 'bg-amber-50 text-amber-700 border-amber-200',
+                                            'OTKB' => 'bg-amber-50 text-amber-700 border-amber-200',
                                             'OKK' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
                                             'OPT' => 'bg-indigo-50 text-indigo-700 border-indigo-200',
                                             default => 'bg-slate-100 text-slate-700 border-slate-200'
@@ -905,7 +905,7 @@
                             </h4>
                             <div class="space-y-2 text-xs text-amber-950">
                                 <div class="bg-white/80 p-2.5 rounded-xl border border-amber-200/60">
-                                    <strong>OTDA:</strong> Olahraga Tradisional & Budaya (Dagongan, Egrang, Sumpitan, dll).
+                                    <strong>OTKB:</strong> Olahraga Tradisional & Budaya (Dagongan, Egrang, Sumpitan, dll).
                                 </div>
                                 <div class="bg-white/80 p-2.5 rounded-xl border border-amber-200/60">
                                     <strong>OKK:</strong> Kesehatan & Kebugaran (Senam, Yoga, Jalan Sehat, dll).

@@ -15,6 +15,26 @@
         </div>
     @endif
 
+    <!-- ERROR VALIDASI: tanpa blok ini pesan $errors tidak tercetak di mana pun,
+         sehingga submit yang gagal kelihatan "diam" bagi pengguna. -->
+    @if($errors->any())
+        <div class="p-4 rounded-2xl bg-red-50 border border-red-200/80 text-red-800 text-xs sm:text-sm font-bold flex items-start justify-between shadow-xs animate-in fade-in slide-in-from-top-2 duration-200">
+            <div class="flex items-start gap-3">
+                <div class="w-7 h-7 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                </div>
+                <ul class="list-disc pl-4 space-y-0.5">
+                    @foreach($errors->all() as $pesanValidasi)
+                        <li>{{ $pesanValidasi }}</li>
+                    @endforeach
+                </ul>
+            </div>
+            <button type="button" @click="$el.parentElement.remove()" class="text-red-500 hover:text-red-800 p-1.5 rounded-lg transition-colors cursor-pointer">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+    @endif
+
     <!-- 1. HEADER BANNER -->
     <x-form.header
         title="Pengaturan & Konfigurasi Portal"

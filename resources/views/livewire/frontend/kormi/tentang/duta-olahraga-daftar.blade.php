@@ -308,7 +308,7 @@
                             <div class="flex items-center justify-between pb-3 border-b border-slate-100">
                                 <div>
                                     <h3 class="text-sm sm:text-base font-black text-slate-900">Profil Duta Olahraga</h3>
-                                    <p class="text-xs text-slate-500">Kategori pembinaan, rekam jejak, dan pas foto resmi.</p>
+                                    <p class="text-xs text-slate-500">Kategori pembinaan, rekam jejak, rekening honorarium, dan pas foto resmi.</p>
                                 </div>
                                 <span class="text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 px-2.5 py-1 rounded-lg shrink-0">Profil</span>
                             </div>
@@ -334,7 +334,7 @@
                             </x-form.field>
 
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <x-form.field label="Bank" name="nama_bank" badge="Opsional">
+                                <x-form.field label="Nama Bank" name="nama_bank" :required="true">
                                     <x-form.select name="nama_bank" wire:model="nama_bank">
                                         <option value="">Pilih bank</option>
                                         @foreach($daftarBank as $bank)
@@ -343,7 +343,7 @@
                                     </x-form.select>
                                 </x-form.field>
 
-                                <x-form.field label="Nomor Rekening" name="nomor_rekening" badge="Opsional">
+                                <x-form.field label="Nomor Rekening" name="nomor_rekening" :required="true">
                                     <x-form.input name="nomor_rekening" wire:model="nomor_rekening" icon="credit-card" placeholder="Contoh: 1234567890" inputmode="numeric" maxlength="25" />
                                 </x-form.field>
                             </div>

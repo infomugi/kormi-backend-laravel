@@ -125,7 +125,7 @@ class DatabaseSeeder extends Seeder
             [
                 'tahun' => '2020 - 2022',
                 'judul' => 'Restrukturisasi KORMI',
-                'deskripsi' => 'Perubahan nomenklatur resmi menjadi KORMI sesuai dinamika regulasi nasional dan penataan 3 rumpun komisi olahraga (OTDA, OKK, OPT).',
+                'deskripsi' => 'Perubahan nomenklatur resmi menjadi KORMI sesuai dinamika regulasi nasional dan penataan 3 rumpun komisi olahraga (OTKB, OKK, OPT).',
                 'urutan' => 3,
             ],
             [
@@ -456,9 +456,9 @@ class DatabaseSeeder extends Seeder
         }
 
         // 9. Komisi & Inorga Riil
-        $komisiOTDA = KomisiInorga::create([
+        $komisiOTKB = KomisiInorga::create([
             'nama_komisi' => 'Olahraga Tradisional dan Kreasi Budaya',
-            'singkatan' => 'OTDA',
+            'singkatan' => 'OTKB',
             'kode_warna_hex' => '#16a34a'
         ]);
 
@@ -475,9 +475,9 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $inorgas = [
-            ['PORTINA', 'Persatuan Olahraga Tradisional Indonesia', $komisiOTDA->id],
-            ['ASTI', 'Asosiasi Silat Tradisi Indonesia', $komisiOTDA->id],
-            ['PLBSI', 'Persatuan Liong dan Barongsai Seluruh Indonesia', $komisiOTDA->id],
+            ['PORTINA', 'Persatuan Olahraga Tradisional Indonesia', $komisiOTKB->id],
+            ['ASTI', 'Asosiasi Silat Tradisi Indonesia', $komisiOTKB->id],
+            ['PLBSI', 'Persatuan Liong dan Barongsai Seluruh Indonesia', $komisiOTKB->id],
             ['ASIAFI', 'Asosiasi Instruktur Aerobik dan Fitnes Indonesia', $komisiOKK->id],
             ['STI', 'Senam Tera Indonesia', $komisiOKK->id],
             ['IDCA', 'Indonesia Drum Corps Association', $komisiOKK->id],

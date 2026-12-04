@@ -274,7 +274,9 @@
                     type="button" 
                     wire:click="bulkDelete" 
                     wire:confirm="Yakin ingin menghapus {{ count($selectedBerita) }} artikel terpilih secara permanen?"
-                    class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                    wire:loading.attr="disabled"
+                    wire:target="bulkDelete"
+                    class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-60 disabled:cursor-wait"
                 >
                     <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                     <span>Hapus Terpilih</span>
@@ -710,9 +712,6 @@
 
         </div>
 
-    </div>
-
-
     <!-- ========================================================= -->
     <!-- MODAL 1: QUICK LIVE PREVIEW                               -->
     <!-- ========================================================= -->
@@ -893,7 +892,7 @@
                         Apakah Anda yakin ingin menghapus artikel <br>
                         <span class="font-bold text-slate-900 italic">"{{ $hapusJudul }}"</span>?
                     </p>
-                    <p class="text-[11px] text-rose-600 font-medium">Data dan berkas gambar terkait akan dihapus dari sistem.</p>
+                    <p class="text-[11px] text-rose-600 font-medium">Artikel dipindahkan ke tempat sampah sehingga masih bisa dipulihkan; gambar tetap tersimpan.</p>
                 </div>
 
                 <div class="flex items-center justify-center gap-3 pt-2">
@@ -908,9 +907,12 @@
                     <button 
                         type="button" 
                         wire:click="prosesHapus" 
-                        class="px-6 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs uppercase tracking-wider shadow-md shadow-rose-600/20 transition-all cursor-pointer flex items-center gap-2"
+                        wire:loading.attr="disabled"
+                        wire:target="prosesHapus"
+                        class="px-6 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs uppercase tracking-wider shadow-md shadow-rose-600/20 transition-all cursor-pointer flex items-center gap-2 disabled:opacity-60 disabled:cursor-wait"
                     >
-                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        <svg wire:loading wire:target="prosesHapus" class="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                        <i data-lucide="trash-2" wire:loading.remove wire:target="prosesHapus" class="w-4 h-4"></i>
                         <span>Ya, Hapus Sekarang</span>
                     </button>
                 </div>

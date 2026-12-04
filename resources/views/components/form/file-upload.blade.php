@@ -59,8 +59,24 @@
             <div class="w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center mx-auto mb-2 shadow-sm">
                 <i data-lucide="file-check" class="w-5 h-5"></i>
             </div>
-            <p class="text-xs font-black text-emerald-950 truncate max-w-full px-2">{{ $upload->getClientOriginalName() }}</p>
-            <p class="text-[10px] text-emerald-700 mt-0.5 font-bold">&#10003; {{ round($upload->getSize() / 1024, 1) }} KB Siap Diunggah</p>
+            @php
+                // Nama dan ukuran dibaca lewat helper yang sama seperti x-form.image-upload:
+                // panggilan langsung pada properti yang isinya string (snapshot basi setelah
+                // berkas staging dibersihkan) melempar "Call to a member function ... on string"
+                // dan menjatuhkan seluruh halaman formulir. Percabangan ditulis multi-baris
+                // karena direktif yang menempel teks tidak ikut dikompilasi Livewire.
+                $namaBerkas = \App\Support\PratinjauUnggahan::nama($upload);
+                $ukuranBerkas = \App\Support\PratinjauUnggahan::ukuran($upload);
+            @endphp
+            <p class="text-xs font-black text-emerald-950 truncate max-w-full px-2">{{ $namaBerkas }}</p>
+            <p class="text-[10px] text-emerald-700 mt-0.5 font-bold">
+                &#10003;
+                @if($ukuranBerkas)
+                    {{ $ukuranBerkas }} Siap Diunggah
+                @else
+                    Berkas Siap Diunggah
+                @endif
+            </p>
         @elseif($savedPath)
             <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center mx-auto mb-2 shadow-sm">
                 <i data-lucide="file-text" class="w-5 h-5 text-emerald-400"></i>

@@ -6,6 +6,7 @@ use App\Models\Content\KategoriUnduhan;
 use App\Models\Core\Pengguna;
 use App\Models\Content\Unduhan;
 use App\Services\StorageService;
+use App\Support\Pencarian;
 use App\Support\PenolakanUnggahanStaging;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -86,6 +87,12 @@ class UnduhanKelola extends Component
 
     /**
      * Kalimat penolakan memakai nama berkas yang sedang dipilih pengguna.
+     *
+     * F-8 (Ronde 6): bila ekstensi berkas justru TERMASUK daftar yang diizinkan (mis. .doc)
+     * tetapi validator mimes: gagal membaca isinya, kalimat StorageService "Format .doc tidak
+     * didukung. Yang diperbolehkan: ... DOC ..." terdengar kontradiktif — DOC jelas disebut
+     * boleh. Untuk kasus itu pesan diganti menjadi "format tidak dapat dikenali", tanpa
+     * mengubah daftar mimes: maupun logika StorageService.
      */
     protected function pesanFormatDokumen(): string
     {
@@ -93,7 +100,31 @@ class UnduhanKelola extends Component
             ? (string) $this->uploadBerkas->getClientOriginalExtension()
             : '';
 
+        if ($ekstensi !== '' && in_array(strtolower($ekstensi), $this->ekstensiDiizinkan(), true)) {
+            $nama = (string) $this->uploadBerkas->getClientOriginalName();
+
+            return 'Isi berkas "' . $nama . '" tidak dikenali sebagai dokumen .' . strtolower($ekstensi)
+                . ' yang sah, jadi formatnya tidak bisa diverifikasi. Buka berkas di aplikasi aslinya lalu'
+                . ' simpan/ekspor ulang (disarankan .docx, .xlsx, .pptx atau .pdf), kemudian unggah kembali.';
+        }
+
         return app(StorageService::class)->pesanDokumenDitolak('', $ekstensi);
+    }
+
+    /**
+     * Daftar ekstensi yang diterima aturan mimes: di rules(), dibaca dari aturan itu sendiri
+     * supaya pesan penolakan tidak pernah menyebut daftar yang berbeda dari yang divalidasi.
+     *
+     * @return array<int, string>
+     */
+    protected function ekstensiDiizinkan(): array
+    {
+        $aturan = $this->rules()['uploadBerkas'] ?? '';
+
+        $mimes = Str::afterLast((string) $aturan, 'mimes:');
+        $mimes = Str::before($mimes, '|');
+
+        return array_values(array_filter(array_map('trim', explode(',', strtolower($mimes)))));
     }
 
     /**
@@ -136,10 +167,11 @@ class UnduhanKelola extends Component
     public function updatedPilihSemua(bool $value): void
     {
         if ($value) {
+            $pola = Pencarian::polaLike($this->cari);
             $query = Unduhan::query()
                 ->when($this->kategoriDipilih !== 'Semua', fn($q) => $q->where('kategori_id', $this->kategoriDipilih))
                 ->when($this->statusDipilih !== 'Semua', fn($q) => $q->where('status_publik', $this->statusDipilih === 'publik'))
-                ->when($this->cari, fn($q) => $q->where('judul_dokumen', 'like', '%' . $this->cari . '%'));
+                ->when($pola, fn($q, $p) => $q->where('judul_dokumen', 'like', $p));
             $this->selectedUnduhan = $query->pluck('id')->map(fn($id) => (string) $id)->toArray();
         } else {
             $this->selectedUnduhan = [];
@@ -177,9 +209,13 @@ class UnduhanKelola extends Component
         $dokumens = Unduhan::whereIn('id', $this->selectedUnduhan)->get();
         $storage = app(StorageService::class);
 
+        // RONDE 8 butir 5 (M-8): DELETE baris dulu, berkas sesudah (lihat hapus()).
+        foreach ($dokumens as $u) {
+            $u->delete();
+        }
+
         foreach ($dokumens as $u) {
             $storage->hapusFile($u->berkas_path);
-            $u->delete();
         }
 
         $this->resetSelection();
@@ -326,11 +362,14 @@ class UnduhanKelola extends Component
     {
         $u     = Unduhan::findOrFail($id);
         $judul = $u->judul_dokumen;
+        $berkas = $u->berkas_path;
 
-        // Hapus berkas dari MinIO
-        app(StorageService::class)->hapusFile($u->berkas_path);
-
+        // RONDE 8 butir 5 (M-8): baris dihapus lebih dulu, berkas dibersihkan setelah state
+        // basis data pasti — bila DELETE gagal (mis. RESTRICT dari relasi), tautan unduhan
+        // masih berfungsi alih-alih mengarah ke objek yang sudah tidak ada.
         $u->delete();
+        app(StorageService::class)->hapusFile($berkas);
+
         session()->flash('pesan', 'Dokumen "' . Str::limit($judul, 35) . '" berhasil dihapus.');
     }
 
@@ -357,11 +396,12 @@ class UnduhanKelola extends Component
     public function render()
     {
         $kategoriList = KategoriUnduhan::withCount('unduhan')->orderBy('nama_kategori')->get();
+        $polaCari = Pencarian::polaLike($this->cari);
 
         $query = Unduhan::with('kategori', 'pengunggah')
             ->when($this->kategoriDipilih !== 'Semua', fn($q) => $q->where('kategori_id', $this->kategoriDipilih))
             ->when($this->statusDipilih !== 'Semua', fn($q) => $q->where('status_publik', $this->statusDipilih === 'publik'))
-            ->when($this->cari, fn($q) => $q->where(fn($sub) => $sub->where('judul_dokumen', 'like', '%' . $this->cari . '%')->orWhere('deskripsi_singkat', 'like', '%' . $this->cari . '%')))
+            ->when($polaCari, fn($q, $p) => $q->where('judul_dokumen', 'like', $p))
             ->orderBy($this->sortField, $this->sortDirection);
 
         return view('livewire.backend.unduhan.unduhan-kelola', [

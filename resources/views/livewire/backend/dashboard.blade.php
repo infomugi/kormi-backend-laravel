@@ -312,19 +312,19 @@
 
                 <!-- 4 Inorga / Komisi Items (Compact) -->
                 <div class="space-y-2.5">
-                    <!-- Item 1: OTDA -->
+                    <!-- Item 1: OTKB -->
                     <div class="flex items-center justify-between group p-1.5 rounded-xl hover:bg-slate-50 transition-colors">
                         <div class="flex items-center gap-2.5">
                             <div class="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/60 text-emerald-600 flex items-center justify-center shrink-0">
                                 <i data-lucide="swords" class="w-4 h-4"></i>
                             </div>
                             <div>
-                                <h4 class="text-xs font-extrabold text-slate-900">OTDA</h4>
+                                <h4 class="text-xs font-extrabold text-slate-900">OTKB</h4>
                                 <span class="text-[10px] text-slate-400 font-medium">Tradisional & Budaya</span>
                             </div>
                         </div>
                         <div class="text-right">
-                            <span class="text-xs font-black text-slate-900 block leading-tight">{{ $komisiOtdaCount }} Inorga</span>
+                            <span class="text-xs font-black text-slate-900 block leading-tight">{{ $komisiOtkbCount }} Inorga</span>
                             <span class="text-[9px] text-emerald-600 font-bold">23 Klub</span>
                         </div>
                     </div>
