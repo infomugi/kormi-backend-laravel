@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Livewire\Mobile\Angket;
 use App\Models\Kormi\AngketApmo;
 use App\Services\StorageService;
+use App\Support\LabelIsianApmo;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -33,9 +34,7 @@ class LaporanApmoPdfController extends Controller
 
     private function data(AngketApmo $isian, ?string $dicetakOleh): array
     {
-        $tinggi = (int) $isian->tinggi_badan;
-        $berat = (int) $isian->berat_badan;
-        $imt = ($tinggi > 0 && $berat > 0) ? round($berat / (($tinggi / 100) ** 2), 1) : null;
+        $imt = LabelIsianApmo::imt($isian->tinggi_badan, $isian->berat_badan);
 
         $aktivitas = [];
         $totalMenitMinggu = 0;
@@ -66,11 +65,7 @@ class LaporanApmoPdfController extends Controller
             'dicetakPada' => now('Asia/Jakarta')->locale('id')->isoFormat('D MMM Y, HH.mm') . ' WIB',
             'logo' => $this->logoSrc(),
             'foto' => $this->fotoDataUri($isian->foto_bukti),
-            'jenisKelamin' => match ($isian->jenis_kelamin) {
-                'pria' => 'Laki-laki',
-                'wanita' => 'Perempuan',
-                default => '—',
-            },
+            'jenisKelamin' => LabelIsianApmo::jenisKelamin($isian->jenis_kelamin),
             'pekerjaan' => Angket::OPSI_PEKERJAAN[$isian->pekerjaan] ?? ($isian->pekerjaan_lainnya ?: '—'),
             'imt' => $imt,
             'imtLabel' => $this->labelImt($imt),
@@ -152,28 +147,11 @@ class LaporanApmoPdfController extends Controller
 
     private function labelImt(?float $imt): ?string
     {
-        if ($imt === null) {
-            return null;
-        }
-
-        return match (true) {
-            $imt < 18.5 => 'Kurang',
-            $imt < 25 => 'Normal',
-            $imt < 30 => 'Berlebih',
-            default => 'Obesitas',
-        };
+        return LabelIsianApmo::labelImt($imt);
     }
 
     private function labelOpsi(array $opsi, ?string $kunci, ?string $lainnya = null): string
     {
-        if (! $kunci) {
-            return '—';
-        }
-
-        if ($kunci === 'lainnya' && $lainnya) {
-            return $lainnya;
-        }
-
-        return $opsi[$kunci] ?? ucfirst(str_replace('_', ' ', $kunci));
+        return LabelIsianApmo::labelOpsi($opsi, $kunci, $lainnya);
     }
 }

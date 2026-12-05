@@ -2,11 +2,19 @@
     <!-- Header -->
     <x-ui.header
         title="Monitoring Survei APMO per Wilayah"
-        subtitle="Pantau kecamatan dan desa/kelurahan yang sudah atau belum mengirim isian angket survei APMO. Baris merah menandakan wilayah tanpa isian."
+        subtitle="Pantau kecamatan dan desa/kelurahan yang sudah atau belum mengirim isian angket survei APMO. Buka baris kecamatan untuk melihat desanya, lalu buka desa untuk melihat daftar isian surveinya. Baris merah menandakan wilayah tanpa isian."
         icon="map-pinned"
         badge="APMO Coverage"
     >
         <x-slot:actions>
+            <x-ui.button
+                href="{{ $urlEksporRekap }}"
+                variant="emerald"
+                icon="file-spreadsheet"
+                title="Unduh rekap {{ $tab === 'kecamatan' ? 'kecamatan' : 'desa/kelurahan' }} yang sedang tampil ke berkas Excel"
+            >
+                Ekspor Excel
+            </x-ui.button>
             <x-ui.button href="{{ route('admin.partisipasi.statistik') }}" variant="secondary" icon="bar-chart-3">
                 Statistik APMO
             </x-ui.button>
@@ -123,12 +131,26 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse($baris as $item)
+                        @php
+                            $indukBuka = $tab === 'kecamatan'
+                                ? ($kecamatanAktif && $kecamatanAktif['id'] === $item['id'])
+                                : ($desaAktif && $desaAktif['id'] === $item['id']);
+                        @endphp
                         <tr wire:key="{{ $tab }}-{{ $item['id'] }}"
-                            class="transition-colors {{ $item['total'] === 0 ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-slate-50/60' }}">
+                            class="transition-colors {{ $item['total'] === 0 ? 'bg-rose-50/70 hover:bg-rose-50' : ($indukBuka ? 'bg-emerald-50/60' : 'hover:bg-slate-50/60') }}">
                             <td class="p-4">
-                                <span class="font-extrabold {{ $item['total'] === 0 ? 'text-rose-700' : 'text-slate-900' }}">
-                                    {{ $tab === 'kecamatan' ? 'Kec. ' : '' }}{{ $item['nama'] }}
-                                </span>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button"
+                                        wire:click="{{ $tab === 'kecamatan' ? 'bukaKecamatan' : 'bukaDesa' }}('{{ $item['id'] }}')"
+                                        aria-expanded="{{ $indukBuka ? 'true' : 'false' }}"
+                                        title="{{ $indukBuka ? 'Tutup rincian' : 'Lihat rincian' }} {{ $tab === 'kecamatan' ? 'daftar desa/kelurahan' : 'daftar isian survei' }}"
+                                        class="shrink-0 w-7 h-7 inline-flex items-center justify-center rounded-lg border transition cursor-pointer {{ $indukBuka ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-700' }}">
+                                        <i data-lucide="{{ $indukBuka ? 'chevron-down' : 'chevron-right' }}" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                    <span class="font-extrabold {{ $item['total'] === 0 ? 'text-rose-700' : 'text-slate-900' }}">
+                                        {{ $tab === 'kecamatan' ? 'Kec. ' : '' }}{{ $item['nama'] }}
+                                    </span>
+                                </div>
                             </td>
                             <td class="p-4">
                                 @if($tab === 'kecamatan')
@@ -156,6 +178,121 @@
                                 </x-ui.badge>
                             </td>
                         </tr>
+
+                        @if($indukBuka && $tab === 'kecamatan')
+                            {{-- Level 2: daftar desa/kelurahan milik kecamatan ini --}}
+                            <tr wire:key="{{ $tab }}-{{ $item['id'] }}-rincian">
+                                <td colspan="5" class="p-0 bg-slate-50/80 border-y border-slate-200/70">
+                                    <div class="pl-6 sm:pl-10 pr-3 sm:pr-5 py-4 border-l-2 border-emerald-400/70">
+                                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                            <p class="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                                                <i data-lucide="map" class="w-3.5 h-3.5 inline-block mr-1 text-emerald-600"></i>
+                                                Desa/kelurahan di Kecamatan {{ $item['nama'] }}
+                                                <span class="ml-1 font-bold normal-case tracking-normal text-slate-400">
+                                                    ({{ number_format($item['desa_terisi']) }} dari {{ number_format($item['jumlah_desa']) }} sudah mengirim isian)
+                                                </span>
+                                            </p>
+                                            @if($urlEksporDesa)
+                                                <x-ui.button href="{{ $urlEksporDesa }}"
+                                                    variant="outline" size="sm" icon="file-spreadsheet">
+                                                    Ekspor daftar desa
+                                                </x-ui.button>
+                                            @endif
+                                        </div>
+
+                                        @if($desaBuka === [])
+                                            <p class="text-xs text-slate-500 py-2">
+                                                Data master desa/kelurahan untuk kecamatan ini belum tersedia.
+                                            </p>
+                                        @else
+                                            <div class="bg-white rounded-xl border border-slate-200/80 overflow-hidden">
+                                                <div class="overflow-x-auto">
+                                                    <table class="w-full text-left text-xs">
+                                                        <thead class="bg-slate-50/80 text-slate-500 text-[10px] uppercase tracking-wider">
+                                                            <tr>
+                                                                <th class="px-3 py-2.5 font-bold">Desa / Kelurahan</th>
+                                                                <th class="px-3 py-2.5 font-bold text-center">Jumlah Isian</th>
+                                                                <th class="px-3 py-2.5 font-bold whitespace-nowrap">Terakhir Isian</th>
+                                                                <th class="px-3 py-2.5 font-bold text-center">Status</th>
+                                                                <th class="px-3 py-2.5 font-bold text-right">Rincian</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody class="divide-y divide-slate-100">
+                                                            @foreach($desaBuka as $barisDesa)
+                                                                @php $desaIniBuka = $desaAktif && $desaAktif['id'] === $barisDesa['id']; @endphp
+                                                                <tr wire:key="desa-{{ $barisDesa['id'] }}"
+                                                                    class="{{ $desaIniBuka ? 'bg-emerald-50/70' : 'hover:bg-slate-50/70' }}">
+                                                                    <td class="px-3 py-2.5">
+                                                                        <div class="flex items-center gap-1.5">
+                                                                            <button type="button" wire:click="bukaDesa('{{ $barisDesa['id'] }}')"
+                                                                                aria-expanded="{{ $desaIniBuka ? 'true' : 'false' }}"
+                                                                                title="{{ $desaIniBuka ? 'Tutup daftar isian' : 'Lihat daftar isian survei' }}"
+                                                                                class="shrink-0 w-6 h-6 inline-flex items-center justify-center rounded-lg border transition cursor-pointer {{ $desaIniBuka ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-700' }}">
+                                                                                <i data-lucide="{{ $desaIniBuka ? 'chevron-down' : 'chevron-right' }}" class="w-3 h-3"></i>
+                                                                            </button>
+                                                                            <span class="font-bold {{ $barisDesa['total'] === 0 ? 'text-rose-700' : 'text-slate-800' }}">
+                                                                                {{ $barisDesa['nama'] }}
+                                                                            </span>
+                                                                            @if(\App\Support\KolomLaporanApmo::labelJenis($barisDesa['jenis'] ?? null, $barisDesa['nama']) === 'Kelurahan')
+                                                                                <span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[9px] font-bold uppercase tracking-wide">Kelurahan</span>
+                                                                            @endif
+                                                                        </div>
+                                                                    </td>
+                                                                    <td class="px-3 py-2.5 text-center">
+                                                                        <span class="inline-flex min-w-[1.75rem] justify-center px-2 py-0.5 rounded-lg font-black {{ $barisDesa['total'] === 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700' }}">
+                                                                            {{ number_format($barisDesa['total']) }}
+                                                                        </span>
+                                                                    </td>
+                                                                    <td class="px-3 py-2.5 whitespace-nowrap text-slate-500">{{ $barisDesa['terakhir'] ?? '—' }}</td>
+                                                                    <td class="px-3 py-2.5 text-center">
+                                                                        <x-ui.badge :variant="$barisDesa['total'] === 0 ? 'rose' : 'emerald'" :dot="true" size="sm">
+                                                                            {{ $barisDesa['total'] === 0 ? 'Belum input' : 'Sudah input' }}
+                                                                        </x-ui.badge>
+                                                                    </td>
+                                                                    <td class="px-3 py-2.5 text-right whitespace-nowrap">
+                                                                        <button type="button" wire:click="bukaDesa('{{ $barisDesa['id'] }}')"
+                                                                            class="inline-flex items-center gap-1 font-bold text-slate-500 hover:text-emerald-700 transition cursor-pointer">
+                                                                            <i data-lucide="{{ $desaIniBuka ? 'list-x' : 'list-checks' }}" class="w-3.5 h-3.5"></i>
+                                                                            {{ $desaIniBuka ? 'Tutup isian' : 'Lihat isian' }}
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+
+                                                                @if($desaIniBuka)
+                                                                    {{-- Level 3: daftar isian survei desa ini --}}
+                                                                    <tr wire:key="isian-{{ $barisDesa['id'] }}">
+                                                                        <td colspan="5" class="p-0 bg-slate-50/60">
+                                                                            @include('livewire.backend.kormi.apmo.partials.rekap-isian', [
+                                                                                'desa' => $barisDesa,
+                                                                                'isian' => $isian,
+                                                                                'kolomIsian' => $kolomIsian,
+                                                                            ])
+                                                                        </td>
+                                                                    </tr>
+                                                                @endif
+                                                            @endforeach
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @elseif($indukBuka && $tab === 'desa')
+                            {{-- Tab desa: satu level lebih dalam, langsung daftar isian --}}
+                            <tr wire:key="{{ $tab }}-{{ $item['id'] }}-isian">
+                                <td colspan="5" class="p-0 bg-slate-50/80 border-y border-slate-200/70">
+                                    <div class="pl-6 sm:pl-10 pr-3 sm:pr-5 py-4 border-l-2 border-emerald-400/70">
+                                        @include('livewire.backend.kormi.apmo.partials.rekap-isian', [
+                                            'desa' => $item,
+                                            'isian' => $isian,
+                                            'kolomIsian' => $kolomIsian,
+                                        ])
+                                    </div>
+                                </td>
+                            </tr>
+                        @endif
                     @empty
                         <tr>
                             <td colspan="5" class="p-10 text-center">
@@ -176,7 +313,8 @@
         </div>
         <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/60 text-[11px] font-semibold text-slate-500">
             {{ number_format(count($baris)) }} {{ $tab === 'kecamatan' ? 'kecamatan' : 'desa/kelurahan' }} ditampilkan ·
-            Klik judul kolom "{{ $tab === 'kecamatan' ? 'Kecamatan' : 'Desa / Kelurahan' }}" atau "Jumlah Isian" untuk mengurutkan.
+            Klik judul kolom "{{ $tab === 'kecamatan' ? 'Kecamatan' : 'Desa / Kelurahan' }}" atau "Jumlah Isian" untuk mengurutkan ·
+            Tanda panah pada baris membuka rinciannya · setiap tabel memiliki tombol "Ekspor Excel".
         </div>
     </div>
 </div>

@@ -3,6 +3,7 @@
 namespace App\Livewire\Backend\Kormi\Apmo;
 
 use App\Services\RekapSurveiApmoWilayah;
+use App\Support\KolomLaporanApmo;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -23,6 +24,30 @@ class ApmoSurveiWilayah extends Component
 
     public string $cari = '';
 
+    /**
+     * Kecamatan yang blok rincian desanya dibuka.
+     *
+     * Hanya id string yang ikut snapshot Livewire (pola PartisipasiKelola: model di properti
+     * publik ikut disintesis dan findOrFail saat hidrasi, sehingga baris master yang dihapus di
+     * tab lain membuat seluruh tombol halaman mati dengan 404). Id yang tidak lagi ada di
+     * data master dianggap tidak ada, jadi halaman tetap terisi tanpa error.
+     */
+    #[Url(as: 'kecamatan')]
+    public ?string $kecamatanTerpilih = null;
+
+    /**
+     * Desa/kelurahan yang daftar isian surveinya dibuka. Pada tab "kecamatan" desa ini harus
+     * anak dari $kecamatanTerpilih; pada tab "desa" ia berdiri sendiri.
+     */
+    #[Url(as: 'desa')]
+    public ?string $desaTerpilih = null;
+
+    /**
+     * Berapa baris isian yang sudah dimuat pada satu blok daftar isian. Tidak ikut URL:
+     * ini volume tampilan, bukan wilayah yang sedang dibaca.
+     */
+    public int $batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
+
     public function mount(): void
     {
         if (! in_array($this->tab, ['kecamatan', 'desa'], true)) {
@@ -36,13 +61,23 @@ class ApmoSurveiWilayah extends Component
         if (! in_array($this->arah, ['asc', 'desc'], true)) {
             $this->arah = 'asc';
         }
+
+        $this->batasIsian = max(1, $this->batasIsian);
     }
 
     public function pilihTab(string $tab): void
     {
-        if (in_array($tab, ['kecamatan', 'desa'], true)) {
-            $this->tab = $tab;
+        if (! in_array($tab, ['kecamatan', 'desa'], true)) {
+            return;
         }
+
+        $this->tab = $tab;
+
+        // Kecamatan induk tidak berlaku lagi di tab desa (dan sebaliknya), jadi rantai
+        // rinciannya ditutup supaya tidak ada blok anak yang tertinggal dari tab sebelumnya.
+        $this->kecamatanTerpilih = null;
+        $this->desaTerpilih = null;
+        $this->batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
     }
 
     public function urutkan(string $kolom): void
@@ -59,14 +94,153 @@ class ApmoSurveiWilayah extends Component
         }
     }
 
+    /**
+     * Buka/tutup daftar desa milik satu kecamatan. Kecamatan lain yang sedang terbuka ditutup
+     * (accordion: satu induk per waktu), sehingga satu layar tidak pernah menaruh puluhan blok
+     * anak sekaligus.
+     */
+    public function bukaKecamatan(string $id): void
+    {
+        if ($this->kecamatanTerpilih === $id) {
+            $this->kecamatanTerpilih = null;
+            $this->desaTerpilih = null;
+            $this->batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
+
+            return;
+        }
+
+        $this->kecamatanTerpilih = $id;
+        $this->desaTerpilih = null;
+        $this->batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
+    }
+
+    /**
+     * Buka/tutup daftar isian satu desa/kelurahan.
+     *
+     * Di tab kecamatan, desa dari kecamatan lain tidak boleh membuka bloknya: itu akan
+     * menampilkan isian desa bernama sama di kecamatan berbeda.
+     */
+    public function bukaDesa(string $id): void
+    {
+        if ($this->desaTerpilih === $id) {
+            $this->desaTerpilih = null;
+            $this->batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
+
+            return;
+        }
+
+        $this->desaTerpilih = $id;
+        $this->batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
+    }
+
+    /** Tambah 50 baris isian pada blok yang sedang terbuka. */
+    public function muatIsianBerikut(): void
+    {
+        $this->batasIsian += RekapSurveiApmoWilayah::BATAS_ISIAN;
+    }
+
+    /**
+     * Tautan ekspor .xlsx. Sengaja lewat anchor + route GET (bukan aksi Livewire): respons
+     * Livewire dikodekan base64 di dalam payload JSON, sehingga berkas besar menumpuk di
+     * memori browser dan server sekaligus.
+     *
+     * Urutan dan kata kunci yang dipakai saat ini ikut dikirim supaya isi berkas sama dengan
+     * yang sedang dibaca di layar.
+     */
+    public function urlEkspor(string $level, ?string $kecamatanId = null, ?string $desaId = null): string
+    {
+        $param = ['level' => $level, 'urut' => $this->urut, 'arah' => $this->arah];
+
+        if (trim($this->cari) !== '') {
+            $param['cari'] = $this->cari;
+        }
+
+        if ($kecamatanId) {
+            $param['kecamatan'] = $kecamatanId;
+        }
+
+        if ($desaId) {
+            $param['desa'] = $desaId;
+        }
+
+        return route('admin.apmo.wilayah.export', $param);
+    }
+
     public function render(RekapSurveiApmoWilayah $rekap)
     {
         $data = $rekap->rekap();
         $semua = $this->tab === 'kecamatan' ? $data['kecamatan'] : $data['desa'];
 
+        $baris = $rekap->saringDanUrut($semua, $this->cari, $this->urut, $this->arah);
+
+        // Kecamatan yang sedang dibuka dicari dari SELURUH rekap, bukan dari $baris: kata
+        // pencarian bisa membuat induknya tidak tampil, tetapi blok anak yang dibuka lewat URL
+        // tetap harus bisa dibaca. Id asing menghasilkan null, jadi halaman tidak pernah error.
+        $kecamatanAktif = $this->tab === 'kecamatan' && $this->kecamatanTerpilih
+            ? collect($data['kecamatan'])->firstWhere('id', $this->kecamatanTerpilih)
+            : null;
+
+        $desaBuka = $kecamatanAktif
+            // Tautan ekspor dibuat di php: "$this" pada view yang dipanggil lewat @include tidak
+            // terjamin menunjuk komponen, jadi tiap baris desa membawa url_isian-nya sendiri.
+            ? $this->tempelUrlIsian($rekap->desaPerKecamatan($data['desa'], $kecamatanAktif['id'], $this->urut, $this->arah))
+            : [];
+
+        // Di tab desa rinciannya dibuka langsung dari baris desa, tanpa induk kecamatan.
+        $desaAktif = $this->cariDesaAktif($this->tab === 'kecamatan' ? $desaBuka : $data['desa']);
+
+        if ($this->tab === 'desa') {
+            $baris = $this->tempelUrlIsian($baris);
+        }
+
         return view('livewire.backend.kormi.apmo.apmo-survei-wilayah', [
-            'baris' => $rekap->saringDanUrut($semua, $this->cari, $this->urut, $this->arah),
+            'baris' => $baris,
             'ringkasan' => $data['ringkasan'],
+            'kecamatanAktif' => $kecamatanAktif,
+            'desaBuka' => $desaBuka,
+            'desaAktif' => $desaAktif,
+            'isian' => $desaAktif
+                ? $rekap->daftarIsian($rekap->wilayahDariDesa($desaAktif), $this->batasIsian)
+                : ['total' => 0, 'baris' => []],
+            'kolomIsian' => KolomLaporanApmo::kolomIsian(),
+            'urlEksporRekap' => $this->urlEkspor($this->tab),
+            'urlEksporDesa' => $kecamatanAktif ? $this->urlEkspor('desa', $kecamatanAktif['id']) : null,
         ]);
+    }
+
+    /**
+     * Pasang tautan ekspor daftar isian pada tiap baris rekap desa.
+     *
+     * @param  list<array<string, mixed>>  $desa
+     * @return list<array<string, mixed>>
+     */
+    private function tempelUrlIsian(array $desa): array
+    {
+        foreach ($desa as $indeks => $baris) {
+            $desa[$indeks]['url_isian'] = $this->urlEkspor(
+                'isian',
+                $baris['kecamatan_id'] ?? null,
+                $baris['id'] ?? null
+            );
+        }
+
+        return $desa;
+    }
+
+    /**
+     * Desa yang rinciannya dibuka, divalidasi terhadap daftar tempat ia seharusnya berada.
+     * Id asing (master dihapus, tautan lama) menghasilkan null: blok anak sekadar tidak muncul,
+     * tanpa exception dan tanpa query tambahan.
+     *
+     * @param  list<array<string, mixed>>  $daftarDesa
+     * @return array<string, mixed>|null
+     */
+    private function cariDesaAktif(array $daftarDesa): ?array
+    {
+        if (! $this->desaTerpilih) {
+            return null;
+        }
+
+        return collect($daftarDesa)->firstWhere('id', $this->desaTerpilih);
     }
 }

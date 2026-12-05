@@ -547,17 +547,31 @@ window.kormiEditor = function(initialContent = '') {
                 const formData = new FormData();
                 formData.append('foto', berkas);
 
-                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || 
-                                  document.querySelector('input[name="_token"]')?.value;
+                const csrfToken = tokenCsrfSisiKlien();
 
-                const response = await fetch('/admin/berita/upload-foto-konten', {
+                const kirimUnggahan = (token) => fetch('/admin/berita/upload-foto-konten', {
                     method: 'POST',
                     headers: {
-                        'X-CSRF-TOKEN': csrfToken,
+                        'X-CSRF-TOKEN': token,
                         'Accept': 'application/json',
                     },
                     body: formData
                 });
+
+                let response = await kirimUnggahan(csrfToken);
+
+                // Token halaman sudah basi (sesi kedaluwarsa/login ulang di tab lain).
+                // Ambil token hidup lalu ulangi sekali: pengguna tidak perlu memilih
+                // ulang berkasnya, dan kompresi di atas tidak perlu dikerjakan lagi.
+                if (response.status === 419) {
+                    const tokenBaru = await sinkronkanTokenCsrf();
+
+                    if (tokenBaru) {
+                        response = await kirimUnggahan(tokenBaru);
+                    } else {
+                        tampilkanPeringatanSesi();
+                    }
+                }
 
                 let hasil = null;
                 try {
@@ -668,10 +682,125 @@ const initIcons = () => {
     window.createLucideIcons();
 };
 
+// ---------- Token CSRF hidup & pemulihan sesi (419) ----------
+// Livewire membaca token dari <meta name="csrf-token"> pada setiap commit, tetapi
+// meta itu dicetak sekali saat halaman dimuat. Token CSRF sendiri melekat pada sesi,
+// sehingga halaman yang dibiarkan terbuka sampai sesi kedaluwarsa (bawaan 120 menit),
+// sesi yang dibuat ulang saat login di tab lain, atau penyimpanan sesi yang hilang
+// karena redeploy membuat token di halaman jadi basi: setiap POST dijawab 419 dan
+// form terlihat macet. Sinkronkan token dari /token-csrf, jangan langsung reload.
+const URL_TOKEN_CSRF = '/token-csrf';
+const JEDA_SINKRON_TOKEN_MS = 4 * 60 * 1000;
+const BATAS_AKTIVITAS_MS = 15 * 60 * 1000;
+const JEDA_PERINGATAN_SESI_MS = 30 * 1000;
+let janjiSinkronToken = null;
+let waktuAktivitasTerakhir = Date.now();
+let waktuPeringatanSesi = 0;
+
+function tokenCsrfSisiKlien() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+        || document.querySelector('input[name="_token"]')?.value
+        || '';
+}
+
+function metaTokenCsrf() {
+    let meta = document.querySelector('meta[name="csrf-token"]');
+
+    if (! meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute('name', 'csrf-token');
+        document.head.appendChild(meta);
+    }
+
+    return meta;
+}
+
+// Mengambil token sesi terkini lalu menuliskannya ke meta tag. Janji yang sama
+// dipakai ulang selama permintaan masih berjalan, supaya satu tab tidak menembak
+// endpoint ini berkali-kali (sinkron otomatis + pemulihan 419 + unggah serentak).
+function sinkronkanTokenCsrf() {
+    if (janjiSinkronToken) {
+        return janjiSinkronToken;
+    }
+
+    janjiSinkronToken = fetch(URL_TOKEN_CSRF, {
+        headers: { 'Accept': 'application/json' },
+        credentials: 'same-origin',
+    })
+        .then((respon) => (respon.ok ? respon.json() : null))
+        .then((data) => {
+            const token = data && data.token ? data.token : null;
+
+            if (token) {
+                metaTokenCsrf().setAttribute('content', token);
+            }
+
+            return token;
+        })
+        .catch(() => null)
+        .finally(() => { janjiSinkronToken = null; });
+
+    return janjiSinkronToken;
+}
+
+// Penanda ringan bahwa simpanan terakhir tidak masuk. Dulu 419 ditelan diam-diam,
+// jadi pengguna terus mengetik di form yang sudah mati tanpa tahu apa pun.
+function tampilkanPeringatanSesi() {
+    if (Date.now() - waktuPeringatanSesi < JEDA_PERINGATAN_SESI_MS
+        || document.getElementById('peringatan-sesi')) {
+        return;
+    }
+
+    waktuPeringatanSesi = Date.now();
+
+    const bar = document.createElement('div');
+    bar.id = 'peringatan-sesi';
+    bar.setAttribute('role', 'alert');
+    bar.className = 'fixed bottom-24 left-1/2 z-[60] w-[min(92vw,28rem)] -translate-x-1/2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg';
+    bar.innerHTML = '<div class="flex items-start gap-3">'
+        + '<p class="flex-1">Sesi halaman ini berakhir. Token diperbarui otomatis &mdash; ulangi tindakan terakhir Anda, atau muat ulang bila masih gagal.</p>'
+        + '<button type="button" data-muat-ulang class="shrink-0 rounded-lg border border-amber-300 px-2 py-1 text-xs font-medium hover:bg-amber-100">Muat ulang</button>'
+        + '</div>';
+
+    bar.querySelector('[data-muat-ulang]')?.addEventListener('click', () => window.location.reload());
+    document.body.appendChild(bar);
+}
+
+// Hanya tab yang terlihat dan benar-benar dipakai yang diperpanjang sesi CSRF-nya;
+// tab yang ditinggal menganggur tetap kedaluwarsa seperti semula.
+['pointerdown', 'keydown', 'input'].forEach((namaEvent) => {
+    document.addEventListener(namaEvent, () => {
+        waktuAktivitasTerakhir = Date.now();
+    }, { capture: true, passive: true });
+});
+
+setInterval(() => {
+    if (document.visibilityState !== 'visible') {
+        return;
+    }
+
+    if (Date.now() - waktuAktivitasTerakhir > BATAS_AKTIVITAS_MS) {
+        return;
+    }
+
+    sinkronkanTokenCsrf();
+}, JEDA_SINKRON_TOKEN_MS);
+
+// Tab yang kembali dari tiduran (laptop ditutup semalaman) adalah sumber 419 paling
+// sering: token disinkronkan sebelum pengguna sempat mengirim commit pertama.
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+        sinkronkanTokenCsrf();
+    }
+});
+
 // 1. Initial DOM & Livewire SPA Navigation Hooks
 document.addEventListener('DOMContentLoaded', initIcons);
 document.addEventListener('livewire:navigated', () => {
     window.createLucideIcons();
+    // wire:navigate menukar <body> saja, jadi meta CSRF bawaan dari halaman
+    // pertama bisa lebih tua daripada sesinya.
+    sinkronkanTokenCsrf();
     if (window.location.hash) {
         const target = document.querySelector(window.location.hash);
         if (target) target.scrollIntoView({ behavior: 'smooth' });
@@ -691,10 +820,23 @@ document.addEventListener('livewire:initialized', () => {
     // Prevent automatic reload loops and default alert dialogs on temporary request failures
     Livewire.hook('request', ({ fail }) => {
         fail(({ status, preventDefault }) => {
-            if (status === 419) {
-                preventDefault(); // Suppress the default Livewire "Page Expired" alert dialog
-                console.warn('[Livewire] Sesi / CSRF token 419 diabaikan agar input tidak terganggu.');
+            if (status !== 419) {
+                return;
             }
+
+            // Bawaan Livewire: confirm() berbahasa Inggris lalu window.location.reload(),
+            // yang membuang seluruh isian form. preventDefault() dipertahankan, tetapi
+            // kegagalannya tidak lagi ditelan diam-diam — token sesi terkini diambil
+            // supaya commit berikutnya (ketikan selanjutnya) langsung diterima server.
+            preventDefault();
+
+            sinkronkanTokenCsrf().then((token) => {
+                if (! token) {
+                    console.warn('[Livewire] Sesi berakhir dan token CSRF gagal diperbarui.');
+                }
+
+                tampilkanPeringatanSesi();
+            });
         });
     });
 });

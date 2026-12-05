@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
 // Livewire Backend
+use App\Http\Controllers\Backend\Apmo\ExportWilayahApmoController;
 use App\Livewire\Backend\Auth\Masuk;
 use App\Livewire\Backend\Auth\Daftar;
 use App\Livewire\Backend\Auth\LupaPassword;
@@ -242,6 +243,10 @@ Route::prefix('admin')->group(function () {
             Route::get('/sdi', SdiKelola::class)->name('admin.sdi');
             Route::get('/apmo', ApmoKelola::class)->name('admin.apmo');
             Route::get('/apmo/wilayah', ApmoSurveiWilayah::class)->name('admin.apmo.wilayah')->middleware('arahkan.mobile:mobile.apmo.wilayah');
+            // Ekspor .xlsx: sengaja tanpa arahkan.mobile dan tanpa middleware Livewire, karena
+            // tautannya adalah unduhan berkas biasa. Nav admin sudah memakai wildcard
+            // 'admin.apmo.wilayah*' sehingga tombol ini tidak perlu didaftarkan di menu.
+            Route::get('/apmo/wilayah/export', ExportWilayahApmoController::class)->name('admin.apmo.wilayah.export');
             Route::get('/partisipasi', PartisipasiKelola::class)->name('admin.partisipasi.log');
             Route::get('/partisipasi/statistik', PartisipasiStatistik::class)->name('admin.partisipasi.statistik');
             Route::get('/pengguna', PenggunaKelola::class)->name('admin.pengguna');

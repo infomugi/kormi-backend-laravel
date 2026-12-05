@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Kormi\AngketApmo;
 use App\Models\Master\DesaKelurahan;
 use App\Models\Master\Kecamatan;
+use App\Support\KolomLaporanApmo;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -12,11 +13,43 @@ use Illuminate\Support\Str;
 class RekapSurveiApmoWilayah
 {
     /**
+     * Batas default daftar isian yang diambil untuk satu blok detail. Satu blok hanya membuka
+     * isian milik SATU desa, jadi angkanya tetap kecil; batas ini menjaga halaman tidak
+     * melebar tak terkendali bila suatu saat satu desa punya isian ratusan.
+     */
+    public const BATAS_ISIAN = 50;
+
+    /** Ukuran angkatan saat menuliskan daftar isian ke berkas ekspor. */
+    public const UKURAN_ANGKATAN = 200;
+
+    /**
+     * Hasil rekap request ini. Komponen Livewire memanggil rekap() lebih dari sekali per
+     * permintaan (tabel induk + blok desa + blok isian), dan tanpa memoisasi setiap panggilan
+     * menjalankan ulang 6 query agregasi. Instances service dibuat per request (tidak dibinding
+     * sebagai singleton), jadi simpanan ini tidak pernah menyeberang antar permintaan.
+     *
+     * @var array{kecamatan: array, desa: array, ringkasan: array}|null
+     */
+    private ?array $rekapTersimpan = null;
+
+    /**
      * Rekap isian Survei APMO per kecamatan dan desa/kelurahan.
      *
      * @return array{kecamatan: array, desa: array, ringkasan: array}
      */
     public function rekap(): array
+    {
+        if ($this->rekapTersimpan !== null) {
+            return $this->rekapTersimpan;
+        }
+
+        return $this->rekapTersimpan = $this->hitungRekap();
+    }
+
+    /**
+     * @return array{kecamatan: array, desa: array, ringkasan: array}
+     */
+    private function hitungRekap(): array
     {
         $agregatKecamatan = $this->agregatKecamatan();
         $agregatDesa = $this->agregatDesa();
@@ -27,7 +60,7 @@ class RekapSurveiApmoWilayah
 
         $semuaDesa = DesaKelurahan::with('kecamatan:id,nama_kecamatan')
             ->orderBy('nama_desa_kelurahan')
-            ->get(['id', 'kecamatan_id', 'nama_desa_kelurahan']);
+            ->get(['id', 'kecamatan_id', 'nama_desa_kelurahan', 'jenis']);
 
         $desa = $this->rekapDesa($semuaDesa, $agregatDesa);
         $kecamatan = $this->rekapKecamatan($semuaKecamatan, $agregatKecamatan, $desa);
@@ -36,7 +69,7 @@ class RekapSurveiApmoWilayah
         $desaTerisi = collect($desa)->where('total', '>', 0)->count();
 
         $kunciMaster = $semuaKecamatan
-            ->map(fn (Kecamatan $kecamatan) => $this->kunci($kecamatan->nama_kecamatan))
+            ->map(fn (Kecamatan $kecamatan) => self::kunci($kecamatan->nama_kecamatan))
             ->flip();
 
         $isianTanpaWilayah = AngketApmo::where(fn ($q) => $q->whereNull('kecamatan')->orWhere('kecamatan', ''))->count();
@@ -60,6 +93,24 @@ class RekapSurveiApmoWilayah
         ];
     }
 
+    /**
+     * Daftar desa milik satu kecamatan untuk blok rinciannya.
+     *
+     * Disaring pada kecamatan_id (bukan nama) karena 22 nama desa berulang antar kecamatan,
+     * lalu diurut dengan pembanding yang sama dengan tabel induk. Kata "cari" sengaja tidak
+     * dipakai di sini: kecamatan induknya yang dipilih lewat hasil pencarian, sedangkan blok
+     * anak harus menampilkan SELURUH desa kecamatan itu supaya rekapan tetap benar.
+     *
+     * @param  list<array<string, mixed>>  $desa
+     * @return list<array<string, mixed>>
+     */
+    public function desaPerKecamatan(array $desa, string $kecamatanId, string $urut = 'nama', string $arah = 'asc'): array
+    {
+        $milikKecamatan = collect($desa)->where('kecamatan_id', $kecamatanId)->values()->all();
+
+        return $this->urutkan($milikKecamatan, $urut, $arah);
+    }
+
     public function saringDanUrut(array $baris, string $cari, string $urut, string $arah): array
     {
         $koleksi = collect($baris);
@@ -70,12 +121,26 @@ class RekapSurveiApmoWilayah
                 || ($item['wilayah'] && Str::contains(Str::lower($item['wilayah']), $kata)));
         }
 
-        $arah = $arah === 'desc' ? 'desc' : 'asc';
-        $koleksi = $urut === 'total'
-            ? $koleksi->sortBy([['total', $arah], ['nama', 'asc']])
-            : $koleksi->sortBy([['nama', $arah], ['total', 'desc']]);
+        return $this->urutkan($koleksi->all(), $urut, $arah);
+    }
 
-        return $koleksi->values()->all();
+    /**
+     * Pembanding tunggal untuk semua daftar rekap: total > 0 dan nama menjadi kunci yang sama,
+     * sehingga urutan di layar, di blok anak, dan di berkas Excel tidak bisa berbeda.
+     *
+     * @param  list<array<string, mixed>>  $baris
+     * @return list<array<string, mixed>>
+     */
+    private function urutkan(array $baris, string $urut, string $arah): array
+    {
+        $arah = $arah === 'desc' ? 'desc' : 'asc';
+
+        return collect($baris)
+            ->sortBy($urut === 'total'
+                ? [['total', $arah], ['nama', 'asc']]
+                : [['nama', $arah], ['total', 'desc']])
+            ->values()
+            ->all();
     }
 
     private function agregatKecamatan(): Collection
@@ -100,16 +165,30 @@ class RekapSurveiApmoWilayah
             ->keyBy(fn ($baris) => $baris->kunci_kecamatan.'|'.$baris->kunci_desa);
     }
 
+    /**
+     * Baris rekap per desa/kelurahan.
+     *
+     * `kecamatan_id` dan `jenis` ikut dikeluarkan karena blok rincian kecamatan harus
+     * memisahkan desa bernama kembar antar kecamatan, dan label "Desa"/"Kelurahan" dibutuhkan
+     * permukaan ekspor. Sisi mobile hanya memakai kunci lama sehingga tambahan ini tidak
+     * mengubah tampilannya.
+     *
+     * @param  Collection<int,DesaKelurahan>  $semuaDesa
+     * @param  Collection<string,mixed>  $agregat
+     * @return list<array<string, mixed>>
+     */
     private function rekapDesa(Collection $semuaDesa, Collection $agregat): array
     {
         return $semuaDesa->map(function (DesaKelurahan $desa) use ($agregat) {
             $kecamatan = $desa->kecamatan?->nama_kecamatan ?? '';
-            $data = $agregat->get($this->kunci($kecamatan).'|'.$this->kunci($desa->nama_desa_kelurahan));
+            $data = $agregat->get(self::kunci($kecamatan) . '|' . self::kunci($desa->nama_desa_kelurahan));
 
             return [
                 'id' => $desa->id,
+                'kecamatan_id' => $desa->kecamatan_id,
                 'nama' => $desa->nama_desa_kelurahan,
                 'wilayah' => $kecamatan,
+                'jenis' => $desa->jenis,
                 'total' => (int) ($data->total ?? 0),
                 'terakhir' => $this->tanggal($data->terakhir ?? null),
             ];
@@ -120,10 +199,10 @@ class RekapSurveiApmoWilayah
     {
         $desaTerisi = collect($rekapDesa)
             ->where('total', '>', 0)
-            ->countBy(fn ($baris) => $this->kunci($baris['wilayah']));
+            ->countBy(fn ($baris) => self::kunci($baris['wilayah']));
 
         return $semuaKecamatan->map(function (Kecamatan $kecamatan) use ($agregat, $desaTerisi) {
-            $kunci = $this->kunci($kecamatan->nama_kecamatan);
+            $kunci = self::kunci($kecamatan->nama_kecamatan);
             $data = $agregat->get($kunci);
 
             return [
@@ -138,9 +217,167 @@ class RekapSurveiApmoWilayah
         })->all();
     }
 
-    private function kunci(?string $nama): string
+    /**
+     * Kunci pembanding nama wilayah: huruf kecil tanpa spasi tepi.
+     *
+     * Kolom `kecamatan` dan `desa` pada kormi_angket_apmo adalah teks bebas tanpa foreign key,
+     * jadi penghubung satu-satunya antara isian dan data master adalah nama yang disamakan
+     * perlahan. Method ini dipakai bersama oleh agregat rekap, filter daftar isian, dan ekspor
+     * Excel; bila salah satu pihak memakai normalisasi lain, angka "Jumlah Isian" tidak lagi
+     * sama dengan jumlah baris daftar.
+     */
+    public static function kunci(?string $nama): string
     {
         return Str::lower(trim((string) $nama));
+    }
+
+    /**
+     * Cari tahu kecamatan master dari id-nya. Id asing atau kosong menghasilkan null, bukan
+     * exception, supaya tautan lama tidak menjatuhkan halaman.
+     *
+     * @return array{id: string, nama: string, kunci: string}|null
+     */
+    public function kecamatanDipilih(?string $kecamatanId): ?array
+    {
+        if (! $kecamatanId) {
+            return null;
+        }
+
+        $kecamatan = Kecamatan::query()->find($kecamatanId, ['id', 'nama_kecamatan']);
+
+        if (! $kecamatan) {
+            return null;
+        }
+
+        return [
+            'id' => $kecamatan->id,
+            'nama' => $kecamatan->nama_kecamatan,
+            'kunci' => self::kunci($kecamatan->nama_kecamatan),
+        ];
+    }
+
+    /**
+     * Pasangan (kecamatan, desa) yang dipakai untuk membuka daftar isian.
+     *
+     * Desa wajib benar-benar anak kecamatan yang dikirim (where kecamatan_id): karena ada desa
+     * bernama sama di kecamatan berbeda, id desa saja tidak cukup dan pasangan yang tidak
+     * cocok harus menghasilkan null.
+     *
+     * @return array{kecamatan_id: string, desa_id: string, kecamatan: string, desa: string,
+     *               jenis: string|null, kunci_kecamatan: string, kunci_desa: string}|null
+     */
+    public function pasanganWilayah(?string $kecamatanId, ?string $desaId): ?array
+    {
+        if (! $kecamatanId || ! $desaId) {
+            return null;
+        }
+
+        $desa = DesaKelurahan::with('kecamatan:id,nama_kecamatan')
+            ->whereKey($desaId)
+            ->where('kecamatan_id', $kecamatanId)
+            ->first(['id', 'kecamatan_id', 'nama_desa_kelurahan', 'jenis']);
+
+        if (! $desa || ! $desa->kecamatan) {
+            return null;
+        }
+
+        return [
+            'kecamatan_id' => (string) $desa->kecamatan_id,
+            'desa_id' => (string) $desa->id,
+            'kecamatan' => $desa->kecamatan->nama_kecamatan,
+            'desa' => $desa->nama_desa_kelurahan,
+            'jenis' => $desa->jenis,
+            'kunci_kecamatan' => self::kunci($desa->kecamatan->nama_kecamatan),
+            'kunci_desa' => self::kunci($desa->nama_desa_kelurahan),
+        ];
+    }
+
+    /**
+     * Kunci pasangan wilayah dari satu baris rekap desa.
+     *
+     * Baris rekap desa sudah menyimpan nama kecamatan dan nama desa persis seperti yang dipakai
+     * menghitung "Jumlah Isian", sehingga membuka daftar isian dari baris yang sama memakai kunci
+     * yang sama pula. Inilah yang membuat jumlah baris daftar selalu sama dengan angka di selnya.
+     *
+     * @param  array<string, mixed>  $desa
+     * @return array{kecamatan: string, desa: string, kunci_kecamatan: string, kunci_desa: string}
+     */
+    public function wilayahDariDesa(array $desa): array
+    {
+        return [
+            'kecamatan' => (string) ($desa['wilayah'] ?? ''),
+            'desa' => (string) ($desa['nama'] ?? ''),
+            'kunci_kecamatan' => self::kunci($desa['wilayah'] ?? null),
+            'kunci_desa' => self::kunci($desa['nama'] ?? null),
+        ];
+    }
+
+    /**
+     * Kueri isian untuk satu pasangan wilayah, memakai normalisasi kunci yang sama dengan
+     * agregat rekap. Inilah yang membuat jumlah baris daftar == angka "Jumlah Isian".
+     */
+    public function kueriIsian(string $kunciKecamatan, string $kunciDesa): \Illuminate\Database\Eloquent\Builder
+    {
+        return AngketApmo::query()
+            ->whereRaw('LOWER(TRIM(kecamatan)) = ?', [$kunciKecamatan])
+            ->whereRaw('LOWER(TRIM(desa)) = ?', [$kunciDesa]);
+    }
+
+    /**
+     * Daftar isian yang tampil di blok rincian: jumlah total + baris sudah berlabel.
+     *
+     * Urutan terbaru dulu, sama dengan kolom "Terakhir Isian" pada rekap.
+     *
+     * @param  array{kecamatan: string, desa: string, kunci_kecamatan: string, kunci_desa: string}  $wilayah
+     * @return array{total: int, baris: list<array<string, mixed>>}
+     */
+    public function daftarIsian(array $wilayah, int $batas = self::BATAS_ISIAN): array
+    {
+        $kueri = $this->kueriIsian($wilayah['kunci_kecamatan'], $wilayah['kunci_desa']);
+
+        $baris = $kueri->copy()
+            ->orderByDesc('dibuat_pada')
+            ->orderByDesc('id')
+            ->limit(max(1, $batas))
+            ->get()
+            ->map(fn (AngketApmo $isian) => KolomLaporanApmo::isian($isian))
+            ->all();
+
+        return ['total' => (int) $kueri->count(), 'baris' => $baris];
+    }
+
+    /**
+     * Tulis semua isian satu desa ke berkas ekspor, per angkatan, tanpa memuat seluruh tabel
+     * ke memori. Urutan id dijaga sama dengan daftar di layar.
+     *
+     * @param  array{kunci_kecamatan: string, kunci_desa: string}  $wilayah
+     * @param  callable(array<string, mixed>, int): void  $setelahBaris
+     */
+    public function eachIsian(array $wilayah, callable $setelahBaris, int $ukuran = self::UKURAN_ANGKATAN): int
+    {
+        $daftarId = $this->kueriIsian($wilayah['kunci_kecamatan'], $wilayah['kunci_desa'])
+            ->orderByDesc('dibuat_pada')
+            ->orderByDesc('id')
+            ->pluck('id');
+
+        $nomor = 0;
+
+        foreach ($daftarId->chunk(max(1, $ukuran)) as $angkatan) {
+            $isi = AngketApmo::query()
+                ->whereIn('id', $angkatan)
+                ->get()
+                ->keyBy('id');
+
+            foreach ($angkatan as $id) {
+                $isian = $isi->get($id);
+
+                if ($isian) {
+                    $setelahBaris(KolomLaporanApmo::isian($isian), ++$nomor);
+                }
+            }
+        }
+
+        return $nomor;
     }
 
     private function tanggal($nilai): ?string
