@@ -2,36 +2,41 @@
 
 namespace App\Http\Controllers\Backend\Apmo;
 
+use App\Exports\EksporIsianWilayah;
+use App\Exports\EksporRekapWilayah;
 use App\Http\Controllers\Controller;
 use App\Services\RekapSurveiApmoWilayah;
 use App\Support\KolomLaporanApmo;
-use App\Support\PenulisXlsx;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Maatwebsite\Excel\Excel as TipeExcel;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Ekspor .xlsx laporan Monitoring Survei APMO per wilayah.
  *
  * Dipanggil dari tautan <a href> pada halaman admin, bukan dari aksi Livewire: respons aksi
  * Livewire membawa seluruh isi berkas dalam satu payload JSON ter-encode base64, sehingga
- * daftar isian yang besar langsung membebani memori. Di sini berkas ditulis searah ke
- * php://output.
+ * daftar isian yang besar langsung membebani memori. Berkas kini ditulis oleh
+ * maatwebsite/excel (PhpSpreadsheet), lalu dikirim sebagai unduhan berkas.
  *
  * Level ekspor mengikuti apa yang sedang dibuka pengguna:
  *   kecamatan -> rekap seluruh kecamatan (memakai kata cari + urutan yang aktif)
  *   desa      -> rekap seluruh desa, atau desa milik satu kecamatan bila `kecamatan` dikirim
  *   isian     -> daftar isian survei satu pasangan (kecamatan, desa)
  *
- * Berkas dibuat sendiri (ZipArchive + XMLWriter lewat App\Support\PenulisXlsx) karena repository
- * ini tidak punya PhpSpreadsheet/Openspout dan tidak boleh menambah dependensi composer.
+ * Semua pemeriksaan parameter dan keberadaan wilayah tetap dilakukan SEBELUM berkas dibuat:
+ * tautan basi harus membalas 404/422 biasa, bukan berkas setengah jadi.
  */
 class ExportWilayahApmoController extends Controller
 {
+    public const TIPE_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
     private const LEVEL = ['kecamatan', 'desa', 'isian'];
 
-    public function __invoke(Request $request, RekapSurveiApmoWilayah $rekap): StreamedResponse
+    public function __invoke(Request $request, RekapSurveiApmoWilayah $rekap): BinaryFileResponse
     {
         $param = $this->validasi($request);
         $level = $param['level'];
@@ -65,31 +70,71 @@ class ExportWilayahApmoController extends Controller
         }
 
         $namaBerkas = $this->namaBerkas($level, $cari, $wilayah);
+        $ekspor = $this->siapkanEkspor($level, $rekap, $data, $cari, $urut, $arah, $kecamatan, $wilayah);
 
-        return response()->stream(function () use ($level, $rekap, $data, $cari, $urut, $arah, $kecamatan, $wilayah): void {
-            $penulis = new PenulisXlsx();
-            $keluaran = fopen('php://output', 'wb');
-
-            try {
-                // Baris ditulis ke berkas sementara sambil query berjalan, arsipnya baru
-                // disalin ke keluaran. Tidak ada tahap yang memegang seluruh dataset di memori.
-                $this->isiLembar($level, $rekap, $data, $cari, $urut, $arah, $kecamatan, $wilayah, $penulis);
-
-                if ($keluaran !== false) {
-                    $penulis->tulis($keluaran);
-                }
-            } finally {
-                if ($keluaran !== false) {
-                    fclose($keluaran);
-                }
-
-                $penulis->bersihkan();
-            }
-        }, Response::HTTP_OK, [
-            'Content-Type' => PenulisXlsx::TIPE_MIME,
-            'Content-Disposition' => 'attachment; filename="' . $namaBerkas . '"',
-            'Content-Transfer-Encoding' => 'binary',
+        // deleteFileAfterSend(true) sudah dipasang oleh Excel::download(): berkas sementara di
+        // storage/framework/cache/laravel-excel dihapus setelah dikirim ke browser.
+        //
+        // no-store: lembar isian memuat nama, usia, tinggi/berat responden — data pribadi yang
+        // tidak boleh tersimpan di cache bersama/proxy.
+        //
+        // setPrivate() dipanggil sesudahnya: response()->download() membuat BinaryFileResponse
+        // dengan argumen $public = true, yang menambahkan direktif "public" dan membuang
+        // "private" dari header. Tanpa ini hasilnya justru "no-store, public".
+        $respons = Excel::download($ekspor, $namaBerkas, TipeExcel::XLSX, [
+            'Content-Type' => self::TIPE_MIME,
+            'Cache-Control' => 'no-store, private',
         ]);
+        $respons->setPrivate();
+
+        return $respons;
+    }
+
+    /**
+     * Susun objek ekspor sesuai level. Kolom, judul lembar, dan sumber baris sama persis dengan
+     * yang sebelumnya, hanya mesin penulisnya yang diganti.
+     *
+     * @param  array{kecamatan: list<array<string,mixed>>, desa: list<array<string,mixed>>, ringkasan: array}|null  $data
+     * @param  array<string, mixed>|null  $wilayah
+     */
+    private function siapkanEkspor(
+        string $level,
+        RekapSurveiApmoWilayah $rekap,
+        ?array $data,
+        string $cari,
+        string $urut,
+        string $arah,
+        ?string $kecamatanId,
+        ?array $wilayah,
+    ): EksporIsianWilayah|EksporRekapWilayah {
+        if ($level === 'isian') {
+            // Tanpa pluck semua id lebih dulu: FromQuery membaca per angkatan 200 baris.
+            $kueri = $rekap->kueriIsian($wilayah['kunci_kecamatan'], $wilayah['kunci_desa'])
+                ->orderByDesc('dibuat_pada')
+                ->orderByDesc('id');
+
+            return new EksporIsianWilayah($kueri, KolomLaporanApmo::kolomIsian(), 'Isian ' . $wilayah['desa']);
+        }
+
+        if ($level === 'desa') {
+            $barisDesa = $kecamatanId && $data
+                ? $rekap->desaPerKecamatan($data['desa'], $kecamatanId, $urut, $arah)
+                : ($data ? $rekap->saringDanUrut($data['desa'], $cari, $urut, $arah) : []);
+
+            return new EksporRekapWilayah(
+                array_map([KolomLaporanApmo::class, 'desa'], $barisDesa),
+                KolomLaporanApmo::kolomDesa(),
+                $kecamatanId ? 'Desa ' . $wilayah['kecamatan'] : 'Desa Kelurahan',
+            );
+        }
+
+        $barisKecamatan = $data ? $rekap->saringDanUrut($data['kecamatan'], $cari, $urut, $arah) : [];
+
+        return new EksporRekapWilayah(
+            array_map([KolomLaporanApmo::class, 'kecamatan'], $barisKecamatan),
+            KolomLaporanApmo::kolomKecamatan(),
+            'Rekap Kecamatan',
+        );
     }
 
     /**
@@ -159,59 +204,6 @@ class ExportWilayahApmoController extends Controller
     private function tolak(string $pesan): never
     {
         abort(Response::HTTP_UNPROCESSABLE_ENTITY, $pesan);
-    }
-
-    /**
-     * Isi satu lembar Excel mengikuti level ekspor, memakai definisi kolom yang sama dengan
-     * tabel di layar.
-     *
-     * @param  array{kecamatan: list<array<string,mixed>>, desa: list<array<string,mixed>>, ringkasan: array}|null  $data
-     * @param  array<string, mixed>|null  $wilayah
-     */
-    private function isiLembar(
-        string $level,
-        RekapSurveiApmoWilayah $rekap,
-        ?array $data,
-        string $cari,
-        string $urut,
-        string $arah,
-        ?string $kecamatanId,
-        ?array $wilayah,
-        PenulisXlsx $penulis,
-    ): void {
-        if ($level === 'isian') {
-            $lembar = $penulis->lembar('Isian ' . $wilayah['desa'], KolomLaporanApmo::kolomIsian());
-
-            // Diajukan per angkatan: satu desa boleh punya ratusan isian dan berkasnya tidak
-            // boleh membangun seluruh XML di memori.
-            $rekap->eachIsian($wilayah, fn (array $baris) => $lembar->baris($baris));
-
-            return;
-        }
-
-        if ($level === 'desa') {
-            $barisDesa = $kecamatanId && $data
-                ? $rekap->desaPerKecamatan($data['desa'], $kecamatanId, $urut, $arah)
-                : ($data ? $rekap->saringDanUrut($data['desa'], $cari, $urut, $arah) : []);
-
-            $lembar = $penulis->lembar(
-                $kecamatanId ? 'Desa ' . $wilayah['kecamatan'] : 'Desa Kelurahan',
-                KolomLaporanApmo::kolomDesa(),
-            );
-
-            foreach ($barisDesa as $item) {
-                $lembar->baris(KolomLaporanApmo::desa($item));
-            }
-
-            return;
-        }
-
-        $barisKecamatan = $data ? $rekap->saringDanUrut($data['kecamatan'], $cari, $urut, $arah) : [];
-        $lembar = $penulis->lembar('Rekap Kecamatan', KolomLaporanApmo::kolomKecamatan());
-
-        foreach ($barisKecamatan as $item) {
-            $lembar->baris(KolomLaporanApmo::kecamatan($item));
-        }
     }
 
     /**

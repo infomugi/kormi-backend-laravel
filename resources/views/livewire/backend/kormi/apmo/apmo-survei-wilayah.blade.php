@@ -7,8 +7,12 @@
         badge="APMO Coverage"
     >
         <x-slot:actions>
+            {{-- Binding mentah (:href) supaya URL hanya di-escape sekali oleh komponen button.
+                 Dengan href="{{ ... }}" nilai sudah ter-escape saat atribut dikompilasi, lalu
+                 komponen meng-escape lagi sehingga "&" menjadi "&amp;amp;" dan browser hanya
+                 mengirim parameter pertama (level) — tombol desa/isian pun rusak. --}}
             <x-ui.button
-                href="{{ $urlEksporRekap }}"
+                :href="$urlEksporRekap"
                 variant="emerald"
                 icon="file-spreadsheet"
                 title="Unduh rekap {{ $tab === 'kecamatan' ? 'kecamatan' : 'desa/kelurahan' }} yang sedang tampil ke berkas Excel"
@@ -114,6 +118,8 @@
                             <th class="p-4">Desa Terisi</th>
                         @else
                             <th class="p-4">Kecamatan</th>
+                            {{-- Selaras dengan kolom keempat berkas Excel level desa. --}}
+                            <th class="p-4">Duta Olahraga</th>
                         @endif
                         <th class="p-4 text-center">
                             <button type="button" wire:click="urutkan('total')" class="inline-flex items-center gap-1 font-bold uppercase tracking-wider hover:text-emerald-700 transition cursor-pointer">
@@ -164,6 +170,11 @@
                                     <span class="text-slate-600 font-semibold">{{ $item['wilayah'] ? 'Kec. ' . $item['wilayah'] : '-' }}</span>
                                 @endif
                             </td>
+                            @if($tab === 'desa')
+                                <td class="p-4">
+                                    @include('livewire.backend.kormi.apmo.partials.sel-duta', ['duta' => $item['duta'] ?? []])
+                                </td>
+                            @endif
                             <td class="p-4 text-center">
                                 <span class="inline-flex min-w-[2rem] justify-center px-2.5 py-1 rounded-xl font-black {{ $item['total'] === 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-800' }}">
                                     {{ number_format($item['total']) }}
@@ -193,7 +204,7 @@
                                                 </span>
                                             </p>
                                             @if($urlEksporDesa)
-                                                <x-ui.button href="{{ $urlEksporDesa }}"
+                                                <x-ui.button :href="$urlEksporDesa"
                                                     variant="outline" size="sm" icon="file-spreadsheet">
                                                     Ekspor daftar desa
                                                 </x-ui.button>
@@ -211,6 +222,7 @@
                                                         <thead class="bg-slate-50/80 text-slate-500 text-[10px] uppercase tracking-wider">
                                                             <tr>
                                                                 <th class="px-3 py-2.5 font-bold">Desa / Kelurahan</th>
+                                                                <th class="px-3 py-2.5 font-bold">Duta Olahraga</th>
                                                                 <th class="px-3 py-2.5 font-bold text-center">Jumlah Isian</th>
                                                                 <th class="px-3 py-2.5 font-bold whitespace-nowrap">Terakhir Isian</th>
                                                                 <th class="px-3 py-2.5 font-bold text-center">Status</th>
@@ -238,6 +250,9 @@
                                                                             @endif
                                                                         </div>
                                                                     </td>
+                                                                    <td class="px-3 py-2.5">
+                                                                        @include('livewire.backend.kormi.apmo.partials.sel-duta', ['duta' => $barisDesa['duta'] ?? []])
+                                                                    </td>
                                                                     <td class="px-3 py-2.5 text-center">
                                                                         <span class="inline-flex min-w-[1.75rem] justify-center px-2 py-0.5 rounded-lg font-black {{ $barisDesa['total'] === 0 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700' }}">
                                                                             {{ number_format($barisDesa['total']) }}
@@ -261,7 +276,7 @@
                                                                 @if($desaIniBuka)
                                                                     {{-- Level 3: daftar isian survei desa ini --}}
                                                                     <tr wire:key="isian-{{ $barisDesa['id'] }}">
-                                                                        <td colspan="5" class="p-0 bg-slate-50/60">
+                                                                        <td colspan="6" class="p-0 bg-slate-50/60">
                                                                             @include('livewire.backend.kormi.apmo.partials.rekap-isian', [
                                                                                 'desa' => $barisDesa,
                                                                                 'isian' => $isian,
@@ -282,7 +297,8 @@
                         @elseif($indukBuka && $tab === 'desa')
                             {{-- Tab desa: satu level lebih dalam, langsung daftar isian --}}
                             <tr wire:key="{{ $tab }}-{{ $item['id'] }}-isian">
-                                <td colspan="5" class="p-0 bg-slate-50/80 border-y border-slate-200/70">
+                                {{-- Tab desa punya 6 kolom (Desa, Kecamatan, Duta, Jumlah, Terakhir, Status). --}}
+                                <td colspan="6" class="p-0 bg-slate-50/80 border-y border-slate-200/70">
                                     <div class="pl-6 sm:pl-10 pr-3 sm:pr-5 py-4 border-l-2 border-emerald-400/70">
                                         @include('livewire.backend.kormi.apmo.partials.rekap-isian', [
                                             'desa' => $item,
@@ -295,7 +311,7 @@
                         @endif
                     @empty
                         <tr>
-                            <td colspan="5" class="p-10 text-center">
+                            <td colspan="{{ $tab === 'kecamatan' ? 5 : 6 }}" class="p-10 text-center">
                                 <i data-lucide="inbox" class="w-8 h-8 mx-auto text-slate-300"></i>
                                 <p class="mt-2 text-sm font-bold text-slate-600">Tidak ada wilayah yang cocok</p>
                                 <p class="text-xs text-slate-400 mt-0.5">

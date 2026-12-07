@@ -10,9 +10,14 @@ use Illuminate\Support\Str;
  * Definisi kolom laporan wilayah APMO untuk tiga level: rekap kecamatan, rekap desa/kelurahan,
  * dan daftar isian survei.
  *
- * Kelas ini sengaja dipakai bersama oleh tabel di layar dan berkas .xlsx. Selama kedua permukaan
- * membaca KOLOM_* dan baris*() dari sini, kolom yang terlihat di halaman selalu sama dengan
- * kolom yang terunduh, dan tidak ada dua tempat yang menentukan lebar, judul, atau label status.
+ * Kelas ini sengaja dipakai bersama oleh tabel di layar dan berkas .xlsx. Kedua permukaan
+ * membaca KOLOM_* dan baris*() dari sini, sehingga judul, urutan, lebar, tipe sel, dan label
+ * status tidak pernah ditentukan di dua tempat.
+ *
+ * Tabel layar boleh menampilkan bentuk yang lebih ringkas daripada berkas: kolom `jenis`
+ * digambar sebagai lencana di samping nama (bukan kolom tersendiri), dan kolom `duta` pada tab
+ * desa dirangkum per sel (maksimal dua nama + lencana "+N"). Karena itu "kolom di layar" bukan
+ * salinan satu-satu header Excel; yang dijamin sama adalah nilai dan urutan datanya.
  *
  * Tiap entri kolom:
  *   kunci  => index pada array hasil baris*()
@@ -44,6 +49,7 @@ final class KolomLaporanApmo
             ['kunci' => 'nama', 'label' => 'Desa / Kelurahan', 'tipe' => 'teks', 'lebar' => 26],
             ['kunci' => 'jenis', 'label' => 'Jenis', 'tipe' => 'teks', 'lebar' => 12],
             ['kunci' => 'wilayah', 'label' => 'Kecamatan', 'tipe' => 'teks', 'lebar' => 26],
+            ['kunci' => 'duta', 'label' => 'Duta Olahraga', 'tipe' => 'teks', 'lebar' => 30],
             ['kunci' => 'total', 'label' => 'Jumlah Isian', 'tipe' => 'angka', 'lebar' => 14],
             ['kunci' => 'terakhir', 'label' => 'Terakhir Isian', 'tipe' => 'teks', 'lebar' => 18],
             ['kunci' => 'status', 'label' => 'Status', 'tipe' => 'teks', 'lebar' => 14],
@@ -108,6 +114,9 @@ final class KolomLaporanApmo
             'nama' => (string) ($item['nama'] ?? ''),
             'jenis' => self::labelJenis($item['jenis'] ?? null, (string) ($item['nama'] ?? '')),
             'wilayah' => (string) ($item['wilayah'] ?? ''),
+            // Sel kosong (bukan "—") supaya kolom bisa disaring di Excel; di layar tanda kosong
+            // digambar tersendiri oleh view.
+            'duta' => implode('; ', array_map('strval', is_array($item['duta'] ?? null) ? $item['duta'] : [])),
             'total' => (int) ($item['total'] ?? 0),
             'terakhir' => (string) ($item['terakhir'] ?? ''),
             'status' => self::status((int) ($item['total'] ?? 0)),

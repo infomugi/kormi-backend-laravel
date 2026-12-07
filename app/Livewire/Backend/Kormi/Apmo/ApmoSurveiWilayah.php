@@ -5,6 +5,7 @@ namespace App\Livewire\Backend\Kormi\Apmo;
 use App\Services\RekapSurveiApmoWilayah;
 use App\Support\KolomLaporanApmo;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -22,6 +23,11 @@ class ApmoSurveiWilayah extends Component
     #[Url(as: 'arah')]
     public string $arah = 'asc';
 
+    /**
+     * Kata kunci pencarian. Ikut URL (seperti tab/urut/arah) supaya reload atau tautan yang
+     * dibagikan tetap menyaring sama, dan isi berkas ekspor selalu sama dengan layar.
+     */
+    #[Url(as: 'cari')]
     public string $cari = '';
 
     /**
@@ -44,12 +50,18 @@ class ApmoSurveiWilayah extends Component
 
     /**
      * Berapa baris isian yang sudah dimuat pada satu blok daftar isian. Tidak ikut URL:
-     * ini volume tampilan, bukan wilayah yang sedang dibaca.
+     * ini volume tampilan, bukan wilayah yang sedang dibaca. Dikunci supaya klien tidak bisa
+     * menaikkannya lewat payload Livewire dan memaksa query besar.
      */
+    #[Locked]
     public int $batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
 
     public function mount(): void
     {
+        // Kata kunci dari URL dipangkas ke batas yang sama dengan validasi ekspor, sehingga
+        // tautan panjang tidak membebani query maupun membuat layar != berkas.
+        $this->cari = mb_substr(trim($this->cari), 0, 100);
+
         if (! in_array($this->tab, ['kecamatan', 'desa'], true)) {
             $this->tab = 'kecamatan';
         }
@@ -155,11 +167,14 @@ class ApmoSurveiWilayah extends Component
             $param['cari'] = $this->cari;
         }
 
-        if ($kecamatanId) {
+        // Hanya kirim parameter yang benar-benar dipakai level itu. Level kecamatan selalu
+        // memuat seluruh kecamatan, jadi `kecamatan` akan divalidasi lalu diabaikan di
+        // controller — lebih baik tidak dikirim sejak awal. `desa` hanya bermakna untuk isian.
+        if ($kecamatanId && in_array($level, ['desa', 'isian'], true)) {
             $param['kecamatan'] = $kecamatanId;
         }
 
-        if ($desaId) {
+        if ($desaId && $level === 'isian') {
             $param['desa'] = $desaId;
         }
 

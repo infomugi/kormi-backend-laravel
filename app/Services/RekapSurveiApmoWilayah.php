@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Kormi\AngketApmo;
+use App\Models\Kormi\DutaOlahraga;
 use App\Models\Master\DesaKelurahan;
 use App\Models\Master\Kecamatan;
 use App\Support\KolomLaporanApmo;
@@ -62,7 +63,7 @@ class RekapSurveiApmoWilayah
             ->orderBy('nama_desa_kelurahan')
             ->get(['id', 'kecamatan_id', 'nama_desa_kelurahan', 'jenis']);
 
-        $desa = $this->rekapDesa($semuaDesa, $agregatDesa);
+        $desa = $this->rekapDesa($semuaDesa, $agregatDesa, $this->petaDuta());
         $kecamatan = $this->rekapKecamatan($semuaKecamatan, $agregatKecamatan, $desa);
 
         $kecamatanTerisi = collect($kecamatan)->where('total', '>', 0)->count();
@@ -166,20 +167,51 @@ class RekapSurveiApmoWilayah
     }
 
     /**
+     * Peta id desa => daftar nama Duta Olahraga yang tampil di direktori publik.
+     *
+     * Aturan tampilnya sama dengan Tentang\DutaOlahragaIndex: hanya yang disetujui dan masih
+     * aktif. Hanya dua kolom yang dipilih karena tabel duta menyimpan data pribadi (telepon,
+     * email, alamat, rekening, tanggal lahir) yang tidak boleh ikut ke rekap layar maupun
+     * ekspor. Satu query untuk seluruh desa — bukan N+1 per baris dan bukan relasi
+     * Kecamatan::dutaOlahraga(), karena kecamatan_id pada duta bisa berbeda dari desanya.
+     *
+     * @return Collection<string, list<string>> kunci: desa_kelurahan_id
+     */
+    private function petaDuta(): Collection
+    {
+        return DutaOlahraga::query()
+            ->select(['desa_kelurahan_id', 'nama_lengkap'])
+            ->whereNotNull('desa_kelurahan_id')
+            ->where('status_aktif', true)
+            ->where('status_pendaftaran', DutaOlahraga::STATUS_DISETUJUI)
+            ->orderBy('nama_lengkap')
+            ->get()
+            ->groupBy('desa_kelurahan_id')
+            ->map(fn (Collection $duta) => $duta->pluck('nama_lengkap')
+                ->map(fn ($nama) => trim((string) $nama))
+                ->filter(fn (string $nama) => $nama !== '')
+                ->sortBy(fn (string $nama) => Str::lower($nama))
+                ->values()
+                ->all());
+    }
+
+    /**
      * Baris rekap per desa/kelurahan.
      *
      * `kecamatan_id` dan `jenis` ikut dikeluarkan karena blok rincian kecamatan harus
      * memisahkan desa bernama kembar antar kecamatan, dan label "Desa"/"Kelurahan" dibutuhkan
      * permukaan ekspor. Sisi mobile hanya memakai kunci lama sehingga tambahan ini tidak
-     * mengubah tampilannya.
+     * mengubah tampilannya. `duta` berisi nama yang sudah terurut abjad dan hanya berupa
+     * string — objek model duta tidak pernah disimpan di hasil rekap.
      *
      * @param  Collection<int,DesaKelurahan>  $semuaDesa
      * @param  Collection<string,mixed>  $agregat
+     * @param  Collection<string,list<string>>  $petaDuta
      * @return list<array<string, mixed>>
      */
-    private function rekapDesa(Collection $semuaDesa, Collection $agregat): array
+    private function rekapDesa(Collection $semuaDesa, Collection $agregat, Collection $petaDuta): array
     {
-        return $semuaDesa->map(function (DesaKelurahan $desa) use ($agregat) {
+        return $semuaDesa->map(function (DesaKelurahan $desa) use ($agregat, $petaDuta) {
             $kecamatan = $desa->kecamatan?->nama_kecamatan ?? '';
             $data = $agregat->get(self::kunci($kecamatan) . '|' . self::kunci($desa->nama_desa_kelurahan));
 
@@ -191,6 +223,7 @@ class RekapSurveiApmoWilayah
                 'jenis' => $desa->jenis,
                 'total' => (int) ($data->total ?? 0),
                 'terakhir' => $this->tanggal($data->terakhir ?? null),
+                'duta' => $petaDuta->get($desa->id, []),
             ];
         })->all();
     }
@@ -335,7 +368,10 @@ class RekapSurveiApmoWilayah
     {
         $kueri = $this->kueriIsian($wilayah['kunci_kecamatan'], $wilayah['kunci_desa']);
 
-        $baris = $kueri->copy()
+        // `count()` dan daftar baris wajib memakai predikat yang sama persis, jadi kueri di-clone
+        // sebelum diberi urutan + batas. (Eloquent Builder tidak punya method copy(); clone
+        // memanggil __clone() miliknya sendiri dan hanya menyalin query dasarnya.)
+        $baris = (clone $kueri)
             ->orderByDesc('dibuat_pada')
             ->orderByDesc('id')
             ->limit(max(1, $batas))

@@ -16,8 +16,9 @@
         </p>
 
         @if($jumlahIsian > 0 && ! empty($desa['url_isian']))
+            {{-- Binding mentah: hindari escape ganda "&" -> "&amp;amp;" di dalam komponen button. --}}
             <x-ui.button
-                href="{{ $desa['url_isian'] }}"
+                :href="$desa['url_isian']"
                 variant="outline"
                 size="sm"
                 icon="file-spreadsheet"

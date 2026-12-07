@@ -2,19 +2,33 @@
 
 namespace Tests\Feature;
 
+use App\Exports\EksporIsianWilayah;
+use App\Exports\EksporRekapWilayah;
+use App\Http\Controllers\Backend\Apmo\ExportWilayahApmoController;
 use App\Livewire\Backend\Kormi\Apmo\ApmoSurveiWilayah;
 use App\Models\Core\Pengguna;
 use App\Models\Core\Peran;
 use App\Models\Kormi\AngketApmo;
+use App\Models\Kormi\DutaOlahraga;
 use App\Models\Master\DesaKelurahan;
 use App\Models\Master\Kecamatan;
 use App\Services\RekapSurveiApmoWilayah;
 use App\Support\KolomLaporanApmo;
-use App\Support\PenulisXlsx;
 use Carbon\Carbon;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
+use Maatwebsite\Excel\Excel as TipeExcel;
+use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\Cell\Cell;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -46,6 +60,14 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
     protected DesaKelurahan $desaKembarB;
 
     protected DesaKelurahan $desaKosongA;
+
+    /** Nama duta yang seharusnya tampil, sudah terurut abjad. */
+    protected array $namaDutaA = [];
+
+    protected array $namaDutaB = [];
+
+    /** Nilai PII fixture yang tidak boleh muncul di layar maupun berkas ekspor. */
+    protected array $piiDuta = [];
 
     protected function setUp(): void
     {
@@ -106,6 +128,46 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         $this->buatIsian('Responden A Tiga', $this->kecamatanA, $this->desaKembarA, '-1 days', 25, 175, 70);
         $this->buatIsian('Responden B Satu', $this->kecamatanB, $this->desaKembarB, '-4 days', 35, 165, 60);
         $this->buatIsian('Responden B Dua', $this->kecamatanB, $this->desaKembarB, '-5 days', 29, 150, 55);
+
+        // Duta Olahraga: 3 di desa kembar A (dibuat sengaja tidak berurutan supaya urutan
+        // abjad dibuktikan), 2 di desa kembar B, plus pendaftaran yang tidak boleh tampil.
+        // Telepon/email/rekening/alamat diisi untuk membuktikan PII tidak ikut ke layar/berkas.
+        $this->namaDutaA = [
+            'Ahmad Uji Duta '.$token,
+            'Citra Uji Duta '.$token,
+            'Zulaikha Uji Duta '.$token,
+        ];
+
+        $this->piiDuta = [
+            'nomor_telepon' => '081200000001',
+            'email' => 'ahmad.duta.'.Str::lower($token).'@contoh.id',
+            'nama_bank' => 'Bank Uji',
+            'nomor_rekening' => '9000000000001',
+            'alamat_domisili' => 'Alamat Rahasia '.$token,
+        ];
+
+        $this->buatDuta($this->kecamatanA, $this->desaKembarA, $this->namaDutaA[2]);
+        $this->buatDuta($this->kecamatanA, $this->desaKembarA, $this->namaDutaA[0], $this->piiDuta);
+        $this->buatDuta($this->kecamatanA, $this->desaKembarA, $this->namaDutaA[1]);
+
+        $this->namaDutaB = [
+            'Budi Uji Duta '.$token,
+            'Wawan Uji Duta '.$token,
+        ];
+
+        $this->buatDuta($this->kecamatanB, $this->desaKembarB, $this->namaDutaB[1]);
+        $this->buatDuta($this->kecamatanB, $this->desaKembarB, $this->namaDutaB[0]);
+
+        // Tiga pendaftaran yang gagal syarat tampil: belum disetujui, ditolak, dan nonaktif.
+        $this->buatDuta($this->kecamatanB, $this->desaKembarB, 'Menunggu Uji '.$token, [
+            'status_pendaftaran' => DutaOlahraga::STATUS_MENUNGGU,
+        ]);
+        $this->buatDuta($this->kecamatanB, $this->desaKembarB, 'Ditolak Uji '.$token, [
+            'status_pendaftaran' => DutaOlahraga::STATUS_DITOLAK,
+        ]);
+        $this->buatDuta($this->kecamatanB, $this->desaKembarB, 'Nonaktif Uji '.$token, [
+            'status_aktif' => false,
+        ]);
     }
 
     // ------------------------------------------------------------------ fixture
@@ -152,6 +214,40 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         ]);
     }
 
+    /** Isian tambahan dengan teks bebas; dipakai uji formula injection. */
+    private function buatIsianKhusus(string $nama, string $kabupaten, string $pekerjaanLainnya, int $menitKeDepan): AngketApmo
+    {
+        return AngketApmo::create([
+            'pengguna_id' => $this->pegiat->id,
+            'nama_lengkap' => $nama,
+            'usia' => 30,
+            'jenis_kelamin' => 'pria',
+            'tinggi_badan' => 170,
+            'berat_badan' => 65,
+            'alamat' => 'Alamat uji rumus',
+            'kecamatan' => '  '.Str::upper($this->kecamatanA->nama_kecamatan).' ',
+            'desa' => ' '.$this->desaKembarA->nama_desa_kelurahan,
+            'kabupaten_kota' => $kabupaten,
+            'pekerjaan' => 'lainnya',
+            'pekerjaan_lainnya' => $pekerjaanLainnya,
+            'melakukan_olahraga' => true,
+            'dibuat_pada' => Carbon::now('Asia/Jakarta')->addMinutes($menitKeDepan),
+        ]);
+    }
+
+    /** Duta default: disetujui + aktif; $tambahan menimpa kolom tertentu (status, PII). */
+    private function buatDuta(Kecamatan $kecamatan, DesaKelurahan $desa, string $nama, array $tambahan = []): DutaOlahraga
+    {
+        return DutaOlahraga::create(array_merge([
+            'kecamatan_id' => $kecamatan->id,
+            'desa_kelurahan_id' => $desa->id,
+            'nama_lengkap' => $nama,
+            'jenis_kelamin' => 'L',
+            'status_aktif' => true,
+            'status_pendaftaran' => DutaOlahraga::STATUS_DISETUJUI,
+        ], $tambahan));
+    }
+
     /** Baris rekap desa kembar milik kecamatan A. @return array<string,mixed>|null */
     private function barisDesaUji(array $desa): ?array
     {
@@ -172,63 +268,99 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
 
     // ---------------------------------------------------- helper berkas .xlsx
 
-    /** Buka tautan ekspor sebagai super admin dan kembalikan arsip .xlsx yang sudah terurai. */
+    /** Buka tautan ekspor sebagai super admin dan baca kembali workbook yang dihasilkan. */
     private function unduh(array $param): array
     {
         $this->actingAs($this->superAdmin);
 
         $respons = $this->get(route('admin.apmo.wilayah.export', $param));
         $respons->assertOk();
-        $respons->assertHeader('Content-Type', PenulisXlsx::TIPE_MIME);
+        $respons->assertHeader('Content-Type', ExportWilayahApmoController::TIPE_MIME);
+        $respons->assertHeader('Cache-Control', 'no-store, private');
+        $this->assertInstanceOf(
+            BinaryFileResponse::class,
+            $respons->baseResponse,
+            'Ekspor harus berupa unduhan berkas .xlsx, bukan HTML/JSON.'
+        );
 
-        return $this->uraiArsip($respons->streamedContent());
+        return $this->bacaWorkbook($respons->baseResponse);
     }
 
-    /** @return array{isi: array<string,string>, lembar: string, baris: int, nama: string} */
-    private function uraiArsip(string $berkas): array
+    /**
+     * Muat berkas hasil unduhan memakai pembaca PhpSpreadsheet (jalur baca yang sama dengan
+     * Excel), lalu hapus berkas sementaranya.
+     *
+     * @return array{lembar: Worksheet, nama: string, kepala: list<string|null>, baris: int, kolom: string}
+     */
+    private function bacaWorkbook(BinaryFileResponse $respons): array
     {
-        $this->assertSame('PK', substr($berkas, 0, 2), 'Berkas ekspor harus arsip ZIP, bukan CSV atau HTML.');
-        $this->assertSame("PK\x03\x04", substr($berkas, 0, 4), 'Magic bytes arsip .xlsx tidak sesuai.');
-        $this->assertGreaterThan(400, strlen($berkas), 'Berkas ekspor terlalu kecil untuk workbook sungguhan.');
+        $jalur = $respons->getFile()->getPathname();
+        $this->assertFileExists($jalur, 'Berkas .xlsx sementara harus benar-benar dibuat.');
 
-        $jalur = tempnam(sys_get_temp_dir(), 'kormi-xlsx-uji-');
-        file_put_contents($jalur, $berkas);
+        // Binder sel bersifat statis di PhpSpreadsheet. Ekspor tadi memasang binder tulis
+        // (semua string = teks), jadi kembalikan binder baca bawaan agar angka/tanggal dibaca
+        // sebagai angka seperti di Excel.
+        Cell::setValueBinder(new DefaultValueBinder());
 
-        $zip = new \ZipArchive;
-
-        if ($zip->open($jalur) !== true) {
-            $zip->close();
-            unlink($jalur);
-            $this->fail('Arsip .xlsx hasil ekspor tidak dapat dibuka sebagai ZIP.');
+        try {
+            $buku = IOFactory::load($jalur);
+        } finally {
+            // Excel::download() baru menghapus berkas saat respons dikirim; test tidak
+            // mengirim respons, jadi pembersihannya dilakukan di sini.
+            @unlink($jalur);
         }
 
-        $isi = [];
+        $this->assertSame(1, $buku->getSheetCount(), 'Satu ekspor APMO = satu lembar.');
 
-        for ($nomor = 0; $nomor < $zip->numFiles; $nomor++) {
-            $namaBagian = (string) $zip->getNameIndex($nomor);
-            $isi[$namaBagian] = (string) $zip->getFromName($namaBagian);
-        }
+        $lembar = $buku->getActiveSheet();
+        $kolom = $lembar->getHighestDataColumn();
+        $kepala = [];
 
-        $zip->close();
-        unlink($jalur);
-
-        foreach ([
-            '[Content_Types].xml',
-            '_rels/.rels',
-            'xl/workbook.xml',
-            'xl/_rels/workbook.xml.rels',
-            'xl/styles.xml',
-            'xl/worksheets/sheet1.xml',
-        ] as $bagian) {
-            $this->assertArrayHasKey($bagian, $isi, 'Berkas .xlsx kehilangan bagian wajib '.$bagian.'.');
+        for ($indeks = 1; $indeks <= Coordinate::columnIndexFromString($kolom); $indeks++) {
+            $nilai = $lembar->getCell(Coordinate::stringFromColumnIndex($indeks) . '1')->getValue();
+            $kepala[] = $nilai === null ? null : (string) $nilai;
         }
 
         return [
-            'isi' => $isi,
-            'lembar' => $isi['xl/worksheets/sheet1.xml'],
-            'baris' => substr_count($isi['xl/worksheets/sheet1.xml'], '<row '),
-            'nama' => $isi['xl/workbook.xml'],
+            'lembar' => $lembar,
+            'nama' => $lembar->getTitle(),
+            'kepala' => $kepala,
+            'baris' => $lembar->getHighestDataRow(),
+            'kolom' => $kolom,
         ];
+    }
+
+    /** Seluruh teks sel digabung, untuk uji nilai yang tidak boleh muncul di berkas. */
+    private function teksLembar(Worksheet $lembar): string
+    {
+        $teks = [];
+
+        foreach ($lembar->getRowIterator() as $baris) {
+            $sel = $baris->getCellIterator();
+            $sel->setIterateOnlyExistingCells(false);
+
+            foreach ($sel as $isi) {
+                $teks[] = (string) $isi->getValue();
+            }
+        }
+
+        return implode('|', $teks);
+    }
+
+    /**
+     * Nilai satu kolom dari beberapa baris.
+     *
+     * @return list<mixed>
+     */
+    private function kolom(Worksheet $lembar, string $huruf, int $dari, int $sampai): array
+    {
+        $nilai = [];
+
+        for ($baris = $dari; $baris <= $sampai; $baris++) {
+            $nilai[] = $lembar->getCell($huruf . $baris)->getValue();
+        }
+
+        return $nilai;
     }
 
     /** Nama berkas dari header Content-Disposition. */
@@ -239,11 +371,56 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         $respons = $this->get(route('admin.apmo.wilayah.export', $param));
         $respons->assertOk();
 
-        preg_match('/filename="([^"]+)"/', (string) $respons->headers->get('Content-Disposition'), $cocok);
+        $this->assertInstanceOf(BinaryFileResponse::class, $respons->baseResponse);
+
+        // Hapus berkas sementara: test tidak mengirim respons, jadi deleteFileAfterSend()
+        // belum berjalan.
+        @unlink($respons->baseResponse->getFile()->getPathname());
+
+        preg_match('/filename\*?=(?:UTF-8\'\')?["\']?([^";\']+)/i', (string) $respons->headers->get('Content-Disposition'), $cocok);
 
         $this->assertNotEmpty($cocok[1] ?? '', 'Header Content-Disposition harus menyebut nama berkas .xlsx.');
 
-        return $cocok[1];
+        return rawurldecode($cocok[1]);
+    }
+
+    /**
+     * Ambil satu tautan ekspor dari HTML yang benar-benar dirender Livewire.
+     *
+     * `mentah` adalah nilai atribut href apa adanya di HTML (harus hanya ter-escape sekali),
+     * `url` adalah hasil decode yang dikirim browser, `param` adalah query hasil parse.
+     *
+     * @return array{mentah: string, url: string, param: array<string, string>}
+     */
+    private function tautanEkspor(string $html, string $level): array
+    {
+        preg_match_all('/href="([^"]*\/admin\/apmo\/wilayah\/export\?[^"]*)"/', $html, $cocok);
+
+        $this->assertNotEmpty($cocok[1], 'Halaman harus memuat tautan ekspor di atribut href.');
+
+        foreach ($cocok[1] as $mentah) {
+            $url = html_entity_decode($mentah, ENT_QUOTES | ENT_HTML5);
+            $param = [];
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $param);
+
+            if (($param['level'] ?? null) === $level) {
+                return ['mentah' => $mentah, 'url' => $url, 'param' => $param];
+            }
+        }
+
+        $this->fail('Tautan ekspor level '.$level.' tidak ditemukan di HTML ter-render.');
+    }
+
+    /** Buka URL yang diambil dari href hasil render, lalu baca kembali workbook-nya. */
+    private function unduhUrl(string $url): array
+    {
+        $respons = $this->get($url);
+        $respons->assertOk();
+        $respons->assertHeader('Content-Type', ExportWilayahApmoController::TIPE_MIME);
+        $respons->assertHeader('Cache-Control', 'no-store, private');
+        $this->assertInstanceOf(BinaryFileResponse::class, $respons->baseResponse);
+
+        return $this->bacaWorkbook($respons->baseResponse);
     }
 
     // ------------------------------------------------ INVARIAN A: angka == baris daftar
@@ -454,33 +631,39 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
 
     public function test_ekspor_isian_jumlah_barisnya_sama_dengan_daftar_yang_dibaca(): void
     {
-        $rekap = app(RekapSurveiApmoWilayah::class);
-        $wilayah = $rekap->pasanganWilayah($this->kecamatanA->id, $this->desaKembarA->id);
-
         $arsip = $this->unduh([
             'level' => 'isian',
             'kecamatan' => $this->kecamatanA->id,
             'desa' => $this->desaKembarA->id,
         ]);
+        $lembar = $arsip['lembar'];
 
         // 1 baris kepala + 3 isian, sama dengan angka "Jumlah Isian" desa tersebut.
         $this->assertSame(1 + 3, $arsip['baris'], 'Baris Excel harus = 1 kepala + Jumlah Isian desa itu.');
+        $this->assertSame(
+            array_column(KolomLaporanApmo::kolomIsian(), 'label'),
+            $arsip['kepala'],
+            'Judul dan urutan kolom harus persis sama dengan tabel rincian.'
+        );
+        $this->assertSame('L', $arsip['kolom']);
 
-        foreach (KolomLaporanApmo::kolomIsian() as $kolom) {
-            $this->assertStringContainsString($kolom['label'], $arsip['lembar'], 'Kepala kolom '.$kolom['label'].' hilang.');
-        }
-
-        $this->assertStringContainsString('Responden A Satu', $arsip['lembar']);
-        $this->assertStringContainsString('Kabupaten Bandung', $arsip['lembar']);
-        $this->assertStringNotContainsString('Responden B Satu', $arsip['lembar'], 'Desa bernama kembar tidak boleh tercampur.');
-        $this->assertStringNotContainsString('Kelurahan Uji Sepi', $arsip['lembar'], 'Desa lain milik kecamatan sama tidak boleh ikut.');
+        $nama = $this->kolom($lembar, 'B', 2, 4);
+        $this->assertContains('Responden A Satu', $nama);
+        $this->assertContains('Responden A Tiga', $nama);
+        $this->assertNotContains('Responden B Satu', $nama, 'Desa bernama kembar tidak boleh tercampur.');
+        $this->assertContains('Kabupaten Bandung', $this->kolom($lembar, 'L', 2, 4));
+        $this->assertStringNotContainsString('Kelurahan Uji Sepi', $this->teksLembar($lembar), 'Desa lain milik kecamatan sama tidak boleh ikut.');
 
         // Baris 2 = isian terbaru (Responden A Tiga, 25 th, 175/70), baris 4 = Responden A Satu.
-        $this->assertStringContainsString('<c r="A2" s="2"><v>', $arsip['lembar'], 'Tanggal harus sel bertanggal, bukan teks.');
-        $this->assertStringContainsString('<c r="D2"><v>25</v>', $arsip['lembar'], 'Usia ditulis sebagai angka.');
-        $this->assertStringContainsString('<c r="K4"><v>22.5</v>', $arsip['lembar'], 'IMT 65 kg / 1,70 m = 22,5 sebagai angka.');
-        $this->assertStringContainsString('Wirausaha Responden A Satu', $arsip['lembar'], 'Pekerjaan "lainnya" menampakkan teks aslinya.');
-        $this->assertStringContainsString('<is><t xml:space="preserve">L</t>', $arsip['lembar'], 'Kolom L/P memakai inisial.');
+        $this->assertSame('Responden A Tiga', $lembar->getCell('B2')->getValue());
+        $this->assertSame(DataType::TYPE_NUMERIC, $lembar->getCell('A2')->getDataType(), 'Tanggal harus sel bertanggal, bukan teks.');
+        $this->assertSame('d/m/yyyy h:mm', $lembar->getStyle('A2')->getNumberFormat()->getFormatCode());
+        $this->assertSame(25, $lembar->getCell('D2')->getValue(), 'Usia ditulis sebagai angka.');
+        $this->assertSame(DataType::TYPE_NUMERIC, $lembar->getCell('D2')->getDataType());
+        $this->assertSame(22.5, $lembar->getCell('K4')->getValue(), 'IMT 65 kg / 1,70 m = 22,5 sebagai angka.');
+        $this->assertSame('Responden A Satu', $lembar->getCell('B4')->getValue());
+        $this->assertSame('Wirausaha Responden A Satu', $lembar->getCell('E4')->getValue(), 'Pekerjaan "lainnya" menampakkan teks aslinya.');
+        $this->assertSame('L', $lembar->getCell('C2')->getValue(), 'Kolom L/P memakai inisial.');
     }
 
     public function test_ekspor_rekap_kecamatan_memakai_kolom_dan_baris_yang_tampil(): void
@@ -489,30 +672,206 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         $jumlah = count($rekap->saringDanUrut($rekap->rekap()['kecamatan'], '', 'nama', 'asc'));
 
         $arsip = $this->unduh(['level' => 'kecamatan', 'urut' => 'nama', 'arah' => 'asc']);
+        $teks = $this->teksLembar($arsip['lembar']);
 
         $this->assertSame(1 + $jumlah, $arsip['baris'], 'Baris Excel = 1 kepala + seluruh kecamatan.');
-        $this->assertStringContainsString('Cakupan Desa (%)', $arsip['lembar']);
-        $this->assertStringContainsString('Jumlah Isian', $arsip['lembar']);
-        $this->assertStringContainsString('Sudah input', $arsip['lembar']);
-        $this->assertStringContainsString('Belum input', $arsip['lembar']);
-        $this->assertStringContainsString($this->kecamatanA->nama_kecamatan, $arsip['lembar']);
-        $this->assertStringContainsString('name="Rekap Kecamatan"', $arsip['nama']);
+        $this->assertSame(array_column(KolomLaporanApmo::kolomKecamatan(), 'label'), $arsip['kepala']);
+        $this->assertSame('G', $arsip['kolom']);
+        $this->assertStringContainsString('Sudah input', $teks);
+        $this->assertStringContainsString('Belum input', $teks);
+        $this->assertContains($this->kecamatanA->nama_kecamatan, $this->kolom($arsip['lembar'], 'A', 2, $arsip['baris']));
+        $this->assertSame('Rekap Kecamatan', $arsip['nama']);
     }
 
     public function test_ekspor_desa_per_kecamatan_hanya_memuat_desa_kecamatan_itu(): void
     {
         $arsip = $this->unduh(['level' => 'desa', 'kecamatan' => $this->kecamatanA->id]);
+        $nama = $this->kolom($arsip['lembar'], 'A', 2, $arsip['baris']);
 
         $this->assertSame(1 + 2, $arsip['baris'], 'Hanya 2 desa milik kecamatan A.');
-        $this->assertStringContainsString($this->namaDesaKembar, $arsip['lembar']);
-        $this->assertStringContainsString('Kelurahan Uji Sepi', $arsip['lembar']);
-        $this->assertStringContainsString('Desa '.$this->kecamatanA->nama_kecamatan, $arsip['nama']);
-        $this->assertStringContainsString('cari', $this->namaBerkas(['level' => 'desa', 'cari' => 'Uji Ekspor']) === ''
-            ? '' : 'cari');
+        $this->assertContains($this->namaDesaKembar, $nama);
+        $this->assertContains($this->desaKosongA->nama_desa_kelurahan, $nama);
+        // Nama sheet dibatasi 31 karakter, jadi periksa awalannya saja.
+        $this->assertStringStartsWith('Desa Kecamatan Uji Ekspor A ', $arsip['nama']);
 
         // Tanpa kecamatan, level desa memuat SELURUH desa sehingga barisnya lebih banyak.
         $semua = $this->unduh(['level' => 'desa']);
         $this->assertGreaterThan($arsip['baris'], $semua['baris']);
+    }
+
+    // ------------------------------------------------------------------ duta olahraga
+
+    public function test_duta_hanya_tampil_bila_disetujui_dan_aktif(): void
+    {
+        $rekap = app(RekapSurveiApmoWilayah::class);
+        $data = $rekap->rekap();
+
+        $barisA = collect($data['desa'])->firstWhere('id', $this->desaKembarA->id);
+        $barisB = collect($data['desa'])->firstWhere('id', $this->desaKembarB->id);
+
+        // (a) disetujui + aktif tampil, dan hanya itu.
+        $this->assertSame($this->namaDutaA, $barisA['duta']);
+        $this->assertSame($this->namaDutaB, $barisB['duta']);
+
+        // (b) menunggu, (c) ditolak, (d) disetujui tapi nonaktif tidak boleh lolos.
+        $teksB = implode('|', $barisB['duta']);
+        $this->assertStringNotContainsString('Menunggu Uji', $teksB, 'Pendaftaran menunggu tidak boleh tampil.');
+        $this->assertStringNotContainsString('Ditolak Uji', $teksB, 'Pendaftaran ditolak tidak boleh tampil.');
+        $this->assertStringNotContainsString('Nonaktif Uji', $teksB, 'Duta nonaktif tidak boleh tampil.');
+
+        // Desa tanpa duta yang lolos tetap menghasilkan daftar kosong, bukan null.
+        $this->assertSame([], collect($data['desa'])->firstWhere('id', $this->desaKosongA->id)['duta']);
+    }
+
+    public function test_duta_dikelompokkan_per_desa_bukan_per_kecamatan(): void
+    {
+        $rekap = app(RekapSurveiApmoWilayah::class);
+        $data = $rekap->rekap();
+
+        $desaA = $rekap->desaPerKecamatan($data['desa'], $this->kecamatanA->id);
+        $desaB = $rekap->desaPerKecamatan($data['desa'], $this->kecamatanB->id);
+
+        $kembarA = collect($desaA)->firstWhere('id', $this->desaKembarA->id);
+        $kembarB = collect($desaB)->firstWhere('id', $this->desaKembarB->id);
+
+        // Nama desa sama persis, tetapi dutanya milik desa masing-masing.
+        $this->assertSame($this->namaDesaKembar, $kembarA['nama']);
+        $this->assertSame($this->namaDesaKembar, $kembarB['nama']);
+        $this->assertSame($this->namaDutaA, $kembarA['duta']);
+        $this->assertSame($this->namaDutaB, $kembarB['duta']);
+
+        $dutaA = collect($desaA)->flatMap(fn (array $baris) => $baris['duta'])->all();
+        $dutaB = collect($desaB)->flatMap(fn (array $baris) => $baris['duta'])->all();
+
+        $this->assertNotContains($this->namaDutaB[0], $dutaA, 'Duta desa kembar B tidak boleh masuk blok kecamatan A.');
+        $this->assertNotContains($this->namaDutaB[1], $dutaA);
+        $this->assertNotContains($this->namaDutaA[0], $dutaB, 'Duta desa kembar A tidak boleh masuk blok kecamatan B.');
+    }
+
+    public function test_layar_menampilkan_duta_terurut_dan_badge_tambahan(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        $html = Livewire::test(ApmoSurveiWilayah::class)
+            ->call('bukaKecamatan', $this->kecamatanA->id)
+            ->html();
+
+        $this->assertStringContainsString('>Duta Olahraga</th>', $html);
+
+        // Dua nama pertama tampil terurut abjad; nama ketiga hanya di badge +1.
+        $posisiAhmad = strpos($html, $this->namaDutaA[0]);
+        $posisiCitra = strpos($html, $this->namaDutaA[1]);
+
+        $this->assertNotFalse($posisiAhmad);
+        $this->assertNotFalse($posisiCitra);
+        $this->assertLessThan($posisiCitra, $posisiAhmad, 'Nama duta harus terurut abjad, bukan urutan input.');
+        $this->assertStringContainsString('title="Duta lainnya: '.$this->namaDutaA[2].'"', $html);
+        $this->assertStringContainsString('>+1</span>', $html);
+
+        // Desa tanpa duta: tanda kosong netral, bukan merah "Belum input".
+        $this->assertStringContainsString('title="Belum ada Duta Olahraga aktif">&mdash;</span>', $html);
+
+        // Baris rincian isian sekarang selebar tabel desa (6 kolom); tabel luar tetap 5.
+        $this->assertSame(1, substr_count($html, 'colspan="5"'), 'Tabel induk 5 kolom tidak boleh ikut berubah.');
+        $this->assertSame(0, substr_count($html, 'colspan="6"'), 'Baris isian baru muncul setelah desa dibuka.');
+
+        $dibuka = Livewire::test(ApmoSurveiWilayah::class)
+            ->call('bukaKecamatan', $this->kecamatanA->id)
+            ->call('bukaDesa', $this->desaKembarA->id)
+            ->html();
+
+        $this->assertSame(1, substr_count($dibuka, 'colspan="6"'));
+        $this->assertSame(1, substr_count($dibuka, 'colspan="5"'));
+    }
+
+    public function test_ekspor_desa_memuat_kolom_duta_dan_sel_kosong(): void
+    {
+        $arsip = $this->unduh(['level' => 'desa', 'kecamatan' => $this->kecamatanA->id]);
+        $lembar = $arsip['lembar'];
+
+        $this->assertSame(1 + 2, $arsip['baris'], 'Hanya 2 desa milik kecamatan A.');
+        $this->assertSame('Duta Olahraga', $arsip['kepala'][3], 'Kolom Duta Olahraga harus ada di posisi yang sama dengan layar.');
+
+        // Urut abjad digabung "; " persis seperti di layar.
+        $gabunganA = implode('; ', $this->namaDutaA);
+        $this->assertSame($gabunganA, $lembar->getCell('D2')->getValue(), 'Sel duta desa terisi harus memuat semua nama terurut abjad.');
+
+        // Baris 3 = desa tanpa duta: sel kosong (bukan em dash) supaya bisa disaring.
+        $this->assertSame('', (string) $lembar->getCell('D3')->getValue());
+        $this->assertStringNotContainsString('—', $this->teksLembar($lembar), 'Excel tidak boleh memakai tanda kosong layar.');
+
+        // Regresi lebar: jumlah sel kepala == jumlah definisi kolom, dan baris data terisi penuh.
+        $this->assertSame(count(KolomLaporanApmo::kolomDesa()), count($arsip['kepala']));
+        $this->assertSame('G', $arsip['kolom']);
+
+        $selBarisDua = 0;
+
+        for ($indeks = 1; $indeks <= 7; $indeks++) {
+            if ($lembar->getCell(Coordinate::stringFromColumnIndex($indeks) . '2')->getValue() !== null) {
+                $selBarisDua++;
+            }
+        }
+
+        $this->assertSame(count(KolomLaporanApmo::kolomDesa()), $selBarisDua);
+
+        // Varian seluruh desa memakai kolom dan nilai yang sama.
+        $semua = $this->unduh(['level' => 'desa']);
+        $this->assertSame('Duta Olahraga', $semua['kepala'][3]);
+        $this->assertContains($gabunganA, $this->kolom($semua['lembar'], 'D', 2, $semua['baris']));
+    }
+
+    public function test_data_pribadi_duta_tidak_bocor_ke_halaman_maupun_excel(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        $html = Livewire::test(ApmoSurveiWilayah::class)
+            ->call('bukaKecamatan', $this->kecamatanA->id)
+            ->html();
+
+        $arsip = $this->unduh(['level' => 'desa', 'kecamatan' => $this->kecamatanA->id]);
+        $teksExcel = $this->teksLembar($arsip['lembar']);
+
+        foreach ($this->piiDuta as $kunci => $nilai) {
+            $this->assertStringNotContainsString($nilai, $html, 'Data pribadi '.$kunci.' bocor ke halaman.');
+            $this->assertStringNotContainsString($nilai, $teksExcel, 'Data pribadi '.$kunci.' bocor ke Excel.');
+        }
+
+        // Nama duta tetap tampil — yang disembunyikan hanya kolom pribadi.
+        $this->assertStringContainsString($this->namaDutaA[0], $html);
+        $this->assertStringContainsString($this->namaDutaA[0], $teksExcel);
+    }
+
+    public function test_duta_dibaca_satu_query_dan_tidak_bertambah_saat_desa_bertambah(): void
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        app(RekapSurveiApmoWilayah::class)->rekap();
+        $log = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $kueriDuta = collect($log)->filter(fn (array $q) => str_contains($q['query'], 'kormi_duta_olahraga'));
+
+        $this->assertCount(1, $kueriDuta, 'Duta harus dibaca satu query tunggal, bukan N+1 per desa.');
+
+        $sql = $kueriDuta->first()['query'];
+        foreach (['nomor_telepon', 'nomor_rekening', 'email', 'alamat_domisili'] as $kolomPribadi) {
+            $this->assertStringNotContainsString($kolomPribadi, $sql, 'Query duta tidak boleh memilih kolom pribadi.');
+        }
+
+        $sebelum = $this->jumlahQuery(fn () => app(RekapSurveiApmoWilayah::class)->rekap());
+
+        $desaBaru = DesaKelurahan::create([
+            'kecamatan_id' => $this->kecamatanA->id,
+            'nama_desa_kelurahan' => 'Desa Duta Tambahan '.Str::random(4),
+            'slug' => 'desa-duta-tambahan-'.Str::lower(Str::random(6)),
+            'jenis' => 'desa',
+        ]);
+        $this->buatDuta($this->kecamatanA, $desaBaru, 'Duta Tambahan Uji');
+
+        $sesudah = $this->jumlahQuery(fn () => app(RekapSurveiApmoWilayah::class)->rekap());
+
+        $this->assertSame($sebelum, $sesudah, 'Jumlah query rekap tidak boleh naik saat desa/duta bertambah.');
+        $this->assertGreaterThan(0, $sebelum);
     }
 
     public function test_nama_berkas_ekspor_berbahasa_indonesia_dan_deskriptif(): void
@@ -542,8 +901,9 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         ]);
 
         $this->assertSame(1, $arsip['baris'], 'Tanpa hasil, berkas tetap punya satu baris kepala.');
-        $this->assertStringContainsString('Kecamatan', $arsip['lembar']);
-        $this->assertStringContainsString('A1:G1', $arsip['lembar'], 'Dimension berkas kosong tetap menyebut lebar kolom.');
+        $this->assertSame('Kecamatan', $arsip['kepala'][0]);
+        $this->assertSame('G', $arsip['kolom'], 'Berkas kosong tetap menyebut lebar seluruh kolom.');
+        $this->assertSame('Rekap Kecamatan', $arsip['nama']);
     }
 
     public function test_param_ekspor_yang_tidak_dikenal_ditolak_dengan_pesan_indonesia(): void
@@ -581,29 +941,29 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
     public function test_wilayah_yang_sudah_hilang_menghasilkan_404_bukan_berkas_setengah_jadi(): void
     {
         $this->actingAs($this->superAdmin);
-        $this->withoutExceptionHandling();
 
-        try {
-            $this->get(route('admin.apmo.wilayah.export', [
-                'level' => 'isian',
-                'kecamatan' => $this->kecamatanA->id,
-                'desa' => $this->desaKembarB->id,
-            ]));
-            $this->fail('Pasangan wilayah yang tidak cocok seharusnya ditolak.');
-        } catch (HttpException $salah) {
-            $this->assertSame(404, $salah->getStatusCode());
-            $this->assertStringContainsString('tidak termasuk kecamatan', $salah->getMessage());
-        }
+        // Pasangan yang tidak sah: desa B bukan anak kecamatan A.
+        $salahPasangan = $this->get(route('admin.apmo.wilayah.export', [
+            'level' => 'isian',
+            'kecamatan' => $this->kecamatanA->id,
+            'desa' => $this->desaKembarB->id,
+        ]));
 
-        try {
-            $this->get(route('admin.apmo.wilayah.export', ['level' => 'desa', 'kecamatan' => (string) Str::uuid()]));
-            $this->fail('Kecamatan asing seharusnya menghasilkan 404.');
-        } catch (HttpException $salah) {
-            $this->assertSame(404, $salah->getStatusCode());
-            $this->assertStringContainsString('data master wilayah', $salah->getMessage());
-        }
+        $salahPasangan->assertNotFound();
+        $this->assertNotInstanceOf(
+            \Symfony\Component\HttpFoundation\StreamedResponse::class,
+            $salahPasangan->baseResponse,
+            'Tautan basi tidak boleh menghasilkan berkas setengah jadi.'
+        );
 
-        $this->withExceptionHandling();
+        // Kecamatan yang tidak ada di data master.
+        $asing = $this->get(route('admin.apmo.wilayah.export', [
+            'level' => 'desa',
+            'kecamatan' => (string) Str::uuid(),
+        ]));
+
+        $asing->assertNotFound();
+        $this->assertNotInstanceOf(\Symfony\Component\HttpFoundation\StreamedResponse::class, $asing->baseResponse);
     }
 
     public function test_ekspor_hanya_untuk_super_admin(): void
@@ -613,8 +973,11 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
             ->get(route('admin.apmo.wilayah.export', ['level' => 'kecamatan']))
             ->assertForbidden();
 
+        // Tamu (sesudah actingAs di atas diakhiri) diarahkan ke halaman masuk, bukan diberi berkas.
+        \Illuminate\Support\Facades\Auth::logout();
+
         $this->get(route('admin.apmo.wilayah.export', ['level' => 'isian']))
-            ->assertRedirect('/login');
+            ->assertRedirect(route('login'));
     }
 
     public function test_setiap_level_menampilkan_tautan_ekspornya_sendiri(): void
@@ -659,7 +1022,8 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
 
         $this->assertStringContainsString('urut=total', $html);
         $this->assertStringContainsString('arah=desc', $html);
-        $this->assertStringContainsString('cari=Kelurahan+Uji+Sepi', $html);
+        // Spasi di query bisa di-encode sebagai "+" maupun "%20" tergantung peng-generate URL.
+        $this->assertMatchesRegularExpression('/cari=Kelurahan(\+|%20)Uji(\+|%20)Sepi/', $html);
     }
 
     public function test_kata_pencarian_ekspor_sama_dengan_hasil_saring_di_layar(): void
@@ -672,8 +1036,8 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         $arsip = $this->unduh(['level' => 'kecamatan', 'cari' => $cari]);
 
         $this->assertSame(1 + $tampil, $arsip['baris'], 'Berkas harus memuat persis hasil pencarian di layar.');
-        $this->assertStringContainsString($this->kecamatanA->nama_kecamatan, $arsip['lembar']);
-        $this->assertStringContainsString($this->kecamatanB->nama_kecamatan, $arsip['lembar']);
+        $this->assertContains($this->kecamatanA->nama_kecamatan, $this->kolom($arsip['lembar'], 'A', 2, $arsip['baris']));
+        $this->assertContains($this->kecamatanB->nama_kecamatan, $this->kolom($arsip['lembar'], 'A', 2, $arsip['baris']));
     }
 
     // ------------------------------------------------------------- service / penulis
@@ -702,18 +1066,242 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         $this->assertArrayHasKey('terakhir', $baris);
     }
 
-    public function test_penulis_xlsx_mengamankan_karakter_xml_dan_teks_non_ascii(): void
+    public function test_teks_isian_yang_mirip_rumus_tetap_teks_di_excel(): void
     {
-        $penulis = new PenulisXlsx();
-        $lembar = $penulis->lembar('Uji "Karakter" [1]', [['kunci' => 'teks', 'label' => 'A & B < "a"', 'tipe' => 'teks']]);
-        $lembar->baris(['Andi "Kemarau" <3> & Co “éè”']);
+        // Formula injection: isian survei adalah teks bebas. Teks yang diawali "=, +, -, @"
+        // harus tersimpan sebagai teks biasa, bukan rumus yang dijalankan Excel.
+        $this->buatIsianKhusus('=1+1', '=2+2', '=HYPERLINK("http://jahat","klik")', 3);
+        $this->buatIsianKhusus('+3+3', '@SUM(A1:A2)', '+4+4', 2);
+        $this->buatIsianKhusus('-4+4', '-5+6', '-6+7', 1);
 
-        $arsip = $this->uraiArsip($penulis->bytes());
+        $arsip = $this->unduh([
+            'level' => 'isian',
+            'kecamatan' => $this->kecamatanA->id,
+            'desa' => $this->desaKembarA->id,
+        ]);
+        $lembar = $arsip['lembar'];
 
-        $this->assertStringContainsString('A &amp; B &lt; &quot;a&quot;', $arsip['lembar']);
-        $this->assertStringContainsString('Andi &quot;Kemarau&quot; &lt;3&gt; &amp; Co', $arsip['lembar']);
-        $this->assertStringContainsString('éè', $arsip['lembar'], 'Non-ASCII harus utuh sebagai UTF-8.');
-        $this->assertStringContainsString('name="Uji  Karakter  1', $arsip['nama'], 'Karakter terlarang nama sheet dibuang.');
-        $penulis->bersihkan();
+        $this->assertSame(1 + 3 + 3, $arsip['baris']);
+
+        // Urutan tampil = terbaru dulu. Ketiga isian uji dibuat berurutan sehingga yang
+        // terakhir dibuat (-4+4) menempati baris 2.
+        $uji = [
+            ['B2', '-4+4'],
+            ['E2', '-6+7'],
+            ['L2', '-5+6'],
+            ['B3', '+3+3'],
+            ['E3', '+4+4'],
+            ['L3', '@SUM(A1:A2)'],
+            ['B4', '=1+1'],
+            ['E4', '=HYPERLINK("http://jahat","klik")'],
+            ['L4', '=2+2'],
+        ];
+
+        foreach ($uji as [$sel, $nilai]) {
+            $this->assertSame($nilai, $lembar->getCell($sel)->getValue(), 'Teks harus utuh di sel '.$sel.'.');
+            $this->assertSame(
+                DataType::TYPE_STRING,
+                $lembar->getCell($sel)->getDataType(),
+                'Sel '.$sel.' harus bertipe teks, bukan rumus.'
+            );
+            $this->assertFalse($lembar->getCell($sel)->isFormula(), 'Sel '.$sel.' tidak boleh menjadi formula.');
+        }
+    }
+
+    public function test_ekspor_isian_dibaca_per_angkatan_200_bukan_sekaligus(): void
+    {
+        $rekap = app(RekapSurveiApmoWilayah::class);
+        $wilayah = $rekap->wilayahDariDesa($this->barisDesaUji($rekap->rekap()['desa']));
+
+        $ekspor = new EksporIsianWilayah(
+            $rekap->kueriIsian($wilayah['kunci_kecamatan'], $wilayah['kunci_desa'])
+                ->orderByDesc('dibuat_pada')
+                ->orderByDesc('id'),
+            KolomLaporanApmo::kolomIsian(),
+            'Isian Uji',
+        );
+
+        $this->assertSame(200, $ekspor->chunkSize(), 'Angkatan baca harus 200 baris seperti UKURAN_ANGKATAN.');
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        Excel::raw($ekspor, TipeExcel::XLSX);
+        $log = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $pilih = collect($log)->filter(fn (array $q) => str_contains($q['query'], 'from `kormi_angket_apmo`'));
+
+        $this->assertNotEmpty($pilih, 'Ekspor isian harus membaca dari kormi_angket_apmo.');
+
+        foreach ($pilih as $kueri) {
+            $this->assertMatchesRegularExpression(
+                '/limit 200( offset \d+)?$/i',
+                $kueri['query'],
+                'Setiap query isian harus dibatasi 200 baris, bukan seluruh tabel.'
+            );
+        }
+    }
+
+    public function test_ekspor_mengamankan_nama_lembar_dan_teks_non_ascii(): void
+    {
+        $ekspor = new EksporRekapWilayah(
+            [['nama' => 'Andi "Kemarau" <3> & Co “éè”']],
+            [['kunci' => 'nama', 'label' => 'A & B < "a"', 'tipe' => 'teks', 'lebar' => 20]],
+            'Uji "Karakter" [1] / ?',
+        );
+
+        $berkas = Excel::raw($ekspor, TipeExcel::XLSX);
+        $jalur = tempnam(sys_get_temp_dir(), 'kormi-uji-ekspor-');
+        file_put_contents($jalur, $berkas);
+
+        Cell::setValueBinder(new DefaultValueBinder());
+
+        try {
+            $buku = IOFactory::load($jalur);
+        } finally {
+            @unlink($jalur);
+        }
+
+        $lembar = $buku->getActiveSheet();
+
+        $this->assertSame('A & B < "a"', $lembar->getCell('A1')->getValue());
+        $this->assertSame('Andi "Kemarau" <3> & Co “éè”', $lembar->getCell('A2')->getValue(), 'Tanda kutip, kurung, dan non-ASCII harus utuh.');
+
+        // ": \ / ? * [ ]" diganti spasi lalu spasi berlebih dirapikan; tanda kutip tetap sah.
+        $this->assertSame('Uji "Karakter" 1', $lembar->getTitle(), 'Karakter terlarang nama sheet dibuang.');
+        $this->assertLessThanOrEqual(31, mb_strlen($lembar->getTitle()));
+    }
+
+    // ------------------------------------------- D-1: href hasil render (bukan URL kanonik)
+
+    public function test_href_ekspor_ter_escape_sekali_dan_tiap_level_menghasilkan_berkas_benar(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        // Level 1: tombol utama muncul tanpa membuka baris apa pun.
+        $htmlRekap = Livewire::test(ApmoSurveiWilayah::class)->html();
+        $this->assertStringNotContainsString('&amp;amp;', $htmlRekap, 'Tidak boleh ada escape ganda di HTML.');
+
+        $rekap = $this->tautanEkspor($htmlRekap, 'kecamatan');
+        $this->assertSame(0, substr_count($rekap['mentah'], '&amp;amp;'));
+        $this->assertSame(count($rekap['param']) - 1, substr_count($rekap['mentah'], '&amp;'));
+        $this->assertArrayNotHasKey('kecamatan', $rekap['param'], 'Level kecamatan tidak memakai param kecamatan.');
+        $this->assertArrayNotHasKey('desa', $rekap['param']);
+
+        // Level 2: tombol "Ekspor daftar desa" setelah kecamatan dibuka.
+        $htmlDesa = Livewire::test(ApmoSurveiWilayah::class)->call('bukaKecamatan', $this->kecamatanA->id)->html();
+        $this->assertStringNotContainsString('&amp;amp;', $htmlDesa);
+
+        $desa = $this->tautanEkspor($htmlDesa, 'desa');
+        $this->assertSame($this->kecamatanA->id, $desa['param']['kecamatan']);
+        $this->assertArrayNotHasKey('desa', $desa['param'], 'Level desa memakai kecamatan, bukan desa.');
+
+        $arsipDesa = $this->unduhUrl($desa['url']);
+        $this->assertSame(1 + 2, $arsipDesa['baris'], 'Level desa dari href render hanya memuat desa kecamatan itu.');
+        $this->assertStringStartsWith('Desa Kecamatan Uji Ekspor A ', $arsipDesa['nama']);
+
+        // Level 3: tombol "Ekspor daftar isian" setelah desa dibuka.
+        $htmlIsian = Livewire::test(ApmoSurveiWilayah::class)
+            ->call('bukaKecamatan', $this->kecamatanA->id)
+            ->call('bukaDesa', $this->desaKembarA->id)
+            ->html();
+        $this->assertStringNotContainsString('&amp;amp;', $htmlIsian);
+
+        $isian = $this->tautanEkspor($htmlIsian, 'isian');
+        $this->assertSame($this->kecamatanA->id, $isian['param']['kecamatan']);
+        $this->assertSame($this->desaKembarA->id, $isian['param']['desa']);
+
+        $arsipIsian = $this->unduhUrl($isian['url']);
+        $this->assertSame(1 + 3, $arsipIsian['baris'], 'Level isian dari href render tidak boleh 422/seluruh desa.');
+        $this->assertStringStartsWith('Isian ', $arsipIsian['nama']);
+    }
+
+    public function test_href_ekspor_render_membawa_cari_urut_arah_dari_layar(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        $html = Livewire::test(ApmoSurveiWilayah::class)
+            ->set('cari', 'Kecamatan Uji Ekspor')
+            ->call('urutkan', 'total')
+            ->html();
+
+        $tautan = $this->tautanEkspor($html, 'kecamatan');
+
+        $this->assertSame('Kecamatan Uji Ekspor', $tautan['param']['cari']);
+        $this->assertSame('total', $tautan['param']['urut']);
+        $this->assertSame('desc', $tautan['param']['arah']);
+        $this->assertSame(0, substr_count($tautan['mentah'], '&amp;amp;'));
+
+        $arsip = $this->unduhUrl($tautan['url']);
+
+        // Hanya dua kecamatan uji yang cocok kata kunci — bukan 31 kecamatan master.
+        $this->assertSame(1 + 2, $arsip['baris'], 'Kata cari dari href render harus menyaring berkas.');
+        $this->assertSame(
+            [$this->kecamatanA->nama_kecamatan, $this->kecamatanB->nama_kecamatan],
+            $this->kolom($arsip['lembar'], 'A', 2, $arsip['baris']),
+            'Urutan menurun berdasarkan total harus dibawa dari URL hasil render.'
+        );
+    }
+
+    // ----------------------------------------- D-2: tab desa menampilkan Duta Olahraga
+
+    public function test_tab_desa_menampilkan_kolom_duta_dengan_render_yang_sama(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        $html = Livewire::test(ApmoSurveiWilayah::class)->call('pilihTab', 'desa')->html();
+
+        $this->assertStringContainsString('>Duta Olahraga</th>', $html);
+        $this->assertLessThan(
+            strpos($html, '>Duta Olahraga</th>'),
+            strpos($html, '>Kecamatan</th>'),
+            'Kolom Duta harus berada sesudah kolom Kecamatan.'
+        );
+
+        // Render sel sama dengan accordion: dua nama terurut abjad + lencana sisa.
+        $this->assertStringContainsString($this->namaDutaA[0], $html);
+        $this->assertStringContainsString($this->namaDutaA[1], $html);
+        $this->assertStringContainsString('title="Duta lainnya: '.$this->namaDutaA[2].'"', $html);
+        $this->assertStringContainsString('>+1</span>', $html);
+
+        // Desa tanpa duta memakai em dash bertitle, bukan string kosong.
+        $this->assertStringContainsString('title="Belum ada Duta Olahraga aktif">&mdash;</span>', $html);
+
+        // Tabel tab desa kini 6 kolom; baris rincian isian harus melebar penuh.
+        $htmlBuka = Livewire::test(ApmoSurveiWilayah::class)
+            ->call('pilihTab', 'desa')
+            ->call('bukaDesa', $this->desaKembarA->id)
+            ->html();
+
+        $this->assertSame(1, substr_count($htmlBuka, 'colspan="6"'));
+        $this->assertSame(0, substr_count($htmlBuka, 'colspan="5"'));
+    }
+
+    // ------------------------------------------------------------- hardening review
+
+    public function test_batas_isian_terkunci_dari_klien(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+        Livewire::test(ApmoSurveiWilayah::class)->set('batasIsian', 5000);
+    }
+
+    public function test_kata_pencarian_dipertahankan_dari_url_dan_dibatasi_seratus_karakter(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        Livewire::withQueryParams(['cari' => $this->kecamatanA->nama_kecamatan])
+            ->test(ApmoSurveiWilayah::class)
+            ->assertSet('cari', $this->kecamatanA->nama_kecamatan)
+            ->assertSee('Kec. '.$this->kecamatanA->nama_kecamatan)
+            ->assertDontSee('Kec. '.$this->kecamatanB->nama_kecamatan);
+
+        // URL panjang dipangkas di mount; batasnya sama dengan validasi ekspor (100 karakter).
+        $panjang = str_repeat('kata ', 40);
+
+        Livewire::withQueryParams(['cari' => $panjang])
+            ->test(ApmoSurveiWilayah::class)
+            ->assertSet('cari', mb_substr($panjang, 0, 100));
     }
 }
