@@ -66,6 +66,7 @@ class MobileLaporanPdfTest extends TestCase
 
         $respons->assertOk();
         $respons->assertHeader('content-type', 'application/pdf');
+        $respons->assertHeader('Cache-Control', 'no-store, private');
         $this->assertStringContainsString('attachment', $respons->headers->get('content-disposition'));
         $this->assertStringStartsWith('%PDF', $respons->getContent());
     }

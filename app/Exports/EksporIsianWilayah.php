@@ -13,11 +13,15 @@ use Maatwebsite\Excel\Concerns\WithMapping;
 /**
  * Daftar isian survei satu pasangan (kecamatan, desa/kelurahan) pada level 3.
  *
- * Sumbernya kueri Eloquent, bukan koleksi: tabel kormi_angket_apmo bisa berisi ratusan ribu
- * isian, jadi baris dibaca per angkatan 200 (RekapSurveiApmoWilayah::UKURAN_ANGKATAN) dan
- * ditulis langsung ke lembar. Pemakaian memori tidak ikut naik mengikuti jumlah isian, sama
- * seperti ekspor lama yang juga mengangsur. Kueri wajib sudah berurutan (dibuat_pada, id) —
- * Eloquent::chunk() menolaknya bila tidak ada orderBy.
+ * Sumbernya kueri Eloquent, bukan koleksi, sehingga baris dibaca per angkatan 200
+ * (RekapSurveiApmoWilayah::UKURAN_ANGKATAN). Yang dibatasi chunk HANYA hidrasi baris dari
+ * database: PhpSpreadsheet tetap menahan seluruh worksheet di memori sampai berkas ditulis, jadi
+ * pemakaian memori TETAP naik mengikuti jumlah isian (terukur ±44 MB untuk 2.000 baris dan
+ * ±169 MB untuk 20.000 baris pada 12 kolom). memory_limit produksi 256M, jadi ekspor satu desa
+ * dengan puluhan ribu isian bisa melewati batas. Volume sekarang aman (isian per desa masih
+ * puluhan), tetapi ini batas operasional yang perlu diingat bila data bertambah.
+ * Kueri wajib sudah berurutan (dibuat_pada, id) — Eloquent::chunk() menolaknya bila tidak ada
+ * orderBy.
  */
 final class EksporIsianWilayah extends LembarEksporApmo implements FromQuery, WithCustomChunkSize, WithMapping
 {

@@ -3,10 +3,8 @@
 namespace App\Http\Controllers\Mobile;
 
 use App\Http\Controllers\Controller;
-use App\Livewire\Mobile\Angket;
 use App\Models\Kormi\AngketApmo;
-use App\Services\StorageService;
-use App\Support\LabelIsianApmo;
+use App\Support\DataLaporanApmoPdf;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -20,7 +18,7 @@ class LaporanApmoPdfController extends Controller
 
         abort_unless($pengguna && $isian->pengguna_id === $pengguna->id, 403);
 
-        $pdf = Pdf::loadView('pdf.apmo.laporan', $this->data($isian, $pengguna->nama_lengkap))
+        $pdf = Pdf::loadView('pdf.apmo.laporan', app(DataLaporanApmoPdf::class)->data($isian, $pengguna->nama_lengkap))
             ->setPaper('a4', 'portrait')
             ->setOption('isRemoteEnabled', true)
             ->setOption('isPhpEnabled', true)
@@ -29,129 +27,14 @@ class LaporanApmoPdfController extends Controller
         $nama = Str::slug($isian->nama_lengkap ?: 'responden') ?: 'responden';
         $tanggal = Carbon::parse($isian->dibuat_pada)->timezone('Asia/Jakarta')->format('Y-m-d');
 
-        return $pdf->download("Laporan-Survey-APMO-{$nama}-{$tanggal}.pdf");
-    }
+        $respons = $pdf->download("Laporan-Survey-APMO-{$nama}-{$tanggal}.pdf");
 
-    private function data(AngketApmo $isian, ?string $dicetakOleh): array
-    {
-        $imt = LabelIsianApmo::imt($isian->tinggi_badan, $isian->berat_badan);
+        // Berkas memuat data pribadi responden (nama, usia, tinggi/berat, alamat, foto). Header
+        // disamakan dengan jalur admin (Backend\Apmo\UnduhPdfIsianApmoController) supaya cache
+        // bersama/proxy tidak menyimpannya. Header tidak mengubah isi PDF.
+        $respons->setPrivate();
+        $respons->headers->set('Cache-Control', 'no-store, private');
 
-        $aktivitas = [];
-        $totalMenitMinggu = 0;
-
-        foreach (['berat' => 'Olahraga berat', 'sedang' => 'Olahraga sedang', 'jalan' => 'Jalan kaki'] as $jenis => $label) {
-            $frekuensi = $isian->{'frekuensi_' . $jenis};
-            $jam = (int) $isian->{'durasi_' . $jenis . '_jam'};
-            $menit = (int) $isian->{'durasi_' . $jenis . '_menit'};
-            $tidakTahu = (bool) $isian->{'durasi_' . $jenis . '_tidak_tahu'};
-            $menitMinggu = $this->menitPerMinggu($frekuensi, $jam, $menit, $tidakTahu);
-            $totalMenitMinggu += $menitMinggu ?? 0;
-
-            $aktivitas[] = [
-                'label' => $label,
-                'frekuensi' => Angket::OPSI_FREKUENSI[$frekuensi] ?? '—',
-                'durasi' => $tidakTahu ? 'Tidak tahu' : $this->formatDurasi($jam, $menit),
-                'menitMinggu' => $menitMinggu,
-            ];
-        }
-
-        $tanggalIsi = Carbon::parse($isian->dibuat_pada)->timezone('Asia/Jakarta')->locale('id')->isoFormat('D MMMM Y');
-
-        return [
-            'isian' => $isian,
-            'dicetakOleh' => $dicetakOleh,
-            'kodeDokumen' => 'APMO-' . strtoupper(substr($isian->id, 0, 8)),
-            'tanggalIsi' => $tanggalIsi,
-            'dicetakPada' => now('Asia/Jakarta')->locale('id')->isoFormat('D MMM Y, HH.mm') . ' WIB',
-            'logo' => $this->logoSrc(),
-            'foto' => $this->fotoDataUri($isian->foto_bukti),
-            'jenisKelamin' => LabelIsianApmo::jenisKelamin($isian->jenis_kelamin),
-            'pekerjaan' => Angket::OPSI_PEKERJAAN[$isian->pekerjaan] ?? ($isian->pekerjaan_lainnya ?: '—'),
-            'imt' => $imt,
-            'imtLabel' => $this->labelImt($imt),
-            'olahraga' => (bool) $isian->melakukan_olahraga,
-            'aktivitas' => $aktivitas,
-            'totalMenitMinggu' => $totalMenitMinggu,
-            'duduk' => $isian->pernah_malas !== 'pernah'
-                ? '—'
-                : ($isian->duduk_tidak_tahu ? 'Tidak tahu' : $this->formatDurasi((int) $isian->duduk_jam, (int) $isian->duduk_menit)),
-            'cabang' => $this->labelOpsi(Angket::OPSI_CABANG, $isian->cabang_olahraga, $isian->cabang_lainnya),
-            'tujuan' => $this->labelOpsi(Angket::OPSI_TUJUAN, $isian->tujuan_olahraga, $isian->tujuan_lainnya),
-            'jalur' => $this->labelOpsi(Angket::OPSI_JALUR, $isian->jalur_olahraga, $isian->jalur_lainnya),
-            'fasilitas' => $this->labelOpsi(Angket::OPSI_FASILITAS, $isian->fasilitas_olahraga),
-            'alasan' => $this->labelOpsi(Angket::OPSI_ALASAN, $isian->alasan_tidak_olahraga, $isian->alasan_lainnya),
-        ];
-    }
-
-    private function logoSrc(): ?string
-    {
-        $path = public_path('assets/image/logo-kormi.png');
-
-        if (! is_file($path)) {
-            return null;
-        }
-
-        return 'data:image/png;base64,' . base64_encode(file_get_contents($path));
-    }
-
-    private function fotoDataUri(?string $path): ?string
-    {
-        $biner = app(StorageService::class)->getIsiFile($path);
-
-        if (! $biner) {
-            return null;
-        }
-
-        $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($biner) ?: 'image/jpeg';
-
-        return 'data:' . $mime . ';base64,' . base64_encode($biner);
-    }
-
-    private function formatDurasi(int $jam, int $menit): string
-    {
-        if ($jam <= 0 && $menit <= 0) {
-            return '—';
-        }
-
-        $bagian = [];
-
-        if ($jam > 0) {
-            $bagian[] = $jam . ' jam';
-        }
-
-        if ($menit > 0) {
-            $bagian[] = $menit . ' menit';
-        }
-
-        return implode(' ', $bagian);
-    }
-
-    private function menitPerMinggu(?string $frekuensi, int $jam, int $menit, bool $tidakTahu): ?int
-    {
-        $kali = match ($frekuensi) {
-            '1' => 1,
-            '2' => 2,
-            '3' => 3,
-            'lebih' => 4,
-            default => null,
-        };
-
-        $perSesi = $jam * 60 + $menit;
-
-        if ($kali === null || $tidakTahu || $perSesi <= 0) {
-            return null;
-        }
-
-        return $kali * $perSesi;
-    }
-
-    private function labelImt(?float $imt): ?string
-    {
-        return LabelIsianApmo::labelImt($imt);
-    }
-
-    private function labelOpsi(array $opsi, ?string $kunci, ?string $lainnya = null): string
-    {
-        return LabelIsianApmo::labelOpsi($opsi, $kunci, $lainnya);
+        return $respons;
     }
 }

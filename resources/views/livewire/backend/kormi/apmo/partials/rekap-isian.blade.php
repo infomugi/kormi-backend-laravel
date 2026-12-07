@@ -49,6 +49,7 @@
                                     {{ $kolom['label'] }}
                                 </th>
                             @endforeach
+                            <th class="px-2.5 py-2 font-bold whitespace-nowrap text-right">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -63,6 +64,18 @@
                                         {{ \App\Support\KolomLaporanApmo::tampil($kolom['kunci'], $baris[$kolom['kunci']] ?? null) }}
                                     </td>
                                 @endforeach
+                                <td class="px-2.5 py-2 text-right whitespace-nowrap">
+                                    {{-- Binding mentah: hindari escape ganda "&" bila URL berisi query string. --}}
+                                    <x-ui.button
+                                        :href="route('admin.apmo.wilayah.isian.pdf', $baris['id'])"
+                                        variant="outline"
+                                        size="sm"
+                                        icon="file-down"
+                                        title="Unduh PDF isian {{ $baris['nama_lengkap'] }}"
+                                    >
+                                        PDF
+                                    </x-ui.button>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>

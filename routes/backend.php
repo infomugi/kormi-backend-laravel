@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 
 // Livewire Backend
 use App\Http\Controllers\Backend\Apmo\ExportWilayahApmoController;
+use App\Http\Controllers\Backend\Apmo\UnduhPdfIsianApmoController;
 use App\Livewire\Backend\Auth\Masuk;
 use App\Livewire\Backend\Auth\Daftar;
 use App\Livewire\Backend\Auth\LupaPassword;
@@ -247,6 +248,9 @@ Route::prefix('admin')->group(function () {
             // tautannya adalah unduhan berkas biasa. Nav admin sudah memakai wildcard
             // 'admin.apmo.wilayah*' sehingga tombol ini tidak perlu didaftarkan di menu.
             Route::get('/apmo/wilayah/export', ExportWilayahApmoController::class)->name('admin.apmo.wilayah.export');
+            // Unduh PDF satu isian: tautan <a href> biasa, tanpa arahkan.mobile, karena ini
+            // permukaan admin desktop dan berkas yang dikirim bukan halaman Livewire.
+            Route::get('/apmo/wilayah/isian/{isian}/pdf', UnduhPdfIsianApmoController::class)->name('admin.apmo.wilayah.isian.pdf');
             Route::get('/partisipasi', PartisipasiKelola::class)->name('admin.partisipasi.log');
             Route::get('/partisipasi/statistik', PartisipasiStatistik::class)->name('admin.partisipasi.statistik');
             Route::get('/pengguna', PenggunaKelola::class)->name('admin.pengguna');

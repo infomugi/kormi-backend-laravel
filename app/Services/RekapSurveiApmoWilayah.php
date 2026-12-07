@@ -376,7 +376,7 @@ class RekapSurveiApmoWilayah
             ->orderByDesc('id')
             ->limit(max(1, $batas))
             ->get()
-            ->map(fn (AngketApmo $isian) => KolomLaporanApmo::isian($isian))
+            ->map(fn (AngketApmo $isian) => ['id' => (string) $isian->id] + KolomLaporanApmo::isian($isian))
             ->all();
 
         return ['total' => (int) $kueri->count(), 'baris' => $baris];
