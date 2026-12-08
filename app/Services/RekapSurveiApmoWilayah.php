@@ -8,6 +8,7 @@ use App\Models\Master\DesaKelurahan;
 use App\Models\Master\Kecamatan;
 use App\Support\KolomLaporanApmo;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -78,6 +79,13 @@ class RekapSurveiApmoWilayah
             ->reject(fn ($baris, $kunci) => $kunciMaster->has($kunci))
             ->sum('total');
 
+        // Angka rekap duta diturunkan dari baris desa yang sama dengan tabel, sehingga kartu
+        // ringkasan, filter status, dan jumlah baris tidak mungkin berselisih.
+        $koleksiDesa = collect($desa);
+        $desaPunyaDuta = $koleksiDesa->where('jumlah_duta', '>', 0)->count();
+        $desaTanpaDuta = $koleksiDesa->where('jumlah_duta', '=', 0)->count();
+        $desaDutaGanda = $koleksiDesa->where('jumlah_duta', '>', 1)->count();
+
         return [
             'kecamatan' => $kecamatan,
             'desa' => $desa,
@@ -90,6 +98,10 @@ class RekapSurveiApmoWilayah
                 'desaTotal' => $semuaDesa->count(),
                 'desaBelum' => $semuaDesa->count() - $desaTerisi,
                 'isianTanpaMaster' => (int) $isianTanpaMaster + $isianTanpaWilayah,
+                'totalDuta' => (int) $koleksiDesa->sum('jumlah_duta'),
+                'desaPunyaDuta' => $desaPunyaDuta,
+                'desaTanpaDuta' => $desaTanpaDuta,
+                'desaDutaGanda' => $desaDutaGanda,
             ],
         ];
     }
@@ -213,7 +225,7 @@ class RekapSurveiApmoWilayah
     {
         return $semuaDesa->map(function (DesaKelurahan $desa) use ($agregat, $petaDuta) {
             $kecamatan = $desa->kecamatan?->nama_kecamatan ?? '';
-            $data = $agregat->get(self::kunci($kecamatan) . '|' . self::kunci($desa->nama_desa_kelurahan));
+            $data = $agregat->get(self::kunci($kecamatan).'|'.self::kunci($desa->nama_desa_kelurahan));
 
             return [
                 'id' => $desa->id,
@@ -224,6 +236,8 @@ class RekapSurveiApmoWilayah
                 'total' => (int) ($data->total ?? 0),
                 'terakhir' => $this->tanggal($data->terakhir ?? null),
                 'duta' => $petaDuta->get($desa->id, []),
+                // Jumlah nama, bukan objek duta: cukup untuk rekap dan tidak membawa PII.
+                'jumlah_duta' => count($petaDuta->get($desa->id, [])),
             ];
         })->all();
     }
@@ -349,7 +363,7 @@ class RekapSurveiApmoWilayah
      * Kueri isian untuk satu pasangan wilayah, memakai normalisasi kunci yang sama dengan
      * agregat rekap. Inilah yang membuat jumlah baris daftar == angka "Jumlah Isian".
      */
-    public function kueriIsian(string $kunciKecamatan, string $kunciDesa): \Illuminate\Database\Eloquent\Builder
+    public function kueriIsian(string $kunciKecamatan, string $kunciDesa): Builder
     {
         return AngketApmo::query()
             ->whereRaw('LOWER(TRIM(kecamatan)) = ?', [$kunciKecamatan])

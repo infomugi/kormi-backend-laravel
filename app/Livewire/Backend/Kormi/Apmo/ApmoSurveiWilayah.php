@@ -4,6 +4,7 @@ namespace App\Livewire\Backend\Kormi\Apmo;
 
 use App\Services\RekapSurveiApmoWilayah;
 use App\Support\KolomLaporanApmo;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -29,6 +30,15 @@ class ApmoSurveiWilayah extends Component
      */
     #[Url(as: 'cari')]
     public string $cari = '';
+
+    /**
+     * Saringan status rekap duta pada tab "duta": semua, tanpa, atau ganda.
+     *
+     * Dipisah dari $tab supaya tautan "lihat desa tanpa duta" dapat dibagikan tanpa kehilangan
+     * kata pencarian. Nilai asing dikembalikan ke "semua" di mount().
+     */
+    #[Url(as: 'duta')]
+    public string $statusDuta = 'semua';
 
     /**
      * Kecamatan yang blok rincian desanya dibuka.
@@ -62,8 +72,12 @@ class ApmoSurveiWilayah extends Component
         // tautan panjang tidak membebani query maupun membuat layar != berkas.
         $this->cari = mb_substr(trim($this->cari), 0, 100);
 
-        if (! in_array($this->tab, ['kecamatan', 'desa'], true)) {
+        if (! in_array($this->tab, ['kecamatan', 'desa', 'duta'], true)) {
             $this->tab = 'kecamatan';
+        }
+
+        if (! in_array($this->statusDuta, ['semua', 'tanpa', 'ganda'], true)) {
+            $this->statusDuta = 'semua';
         }
 
         if (! in_array($this->urut, ['nama', 'total'], true)) {
@@ -79,7 +93,7 @@ class ApmoSurveiWilayah extends Component
 
     public function pilihTab(string $tab): void
     {
-        if (! in_array($tab, ['kecamatan', 'desa'], true)) {
+        if (! in_array($tab, ['kecamatan', 'desa', 'duta'], true)) {
             return;
         }
 
@@ -89,7 +103,20 @@ class ApmoSurveiWilayah extends Component
         // rinciannya ditutup supaya tidak ada blok anak yang tertinggal dari tab sebelumnya.
         $this->kecamatanTerpilih = null;
         $this->desaTerpilih = null;
+        $this->statusDuta = 'semua';
         $this->batasIsian = RekapSurveiApmoWilayah::BATAS_ISIAN;
+    }
+
+    /**
+     * Saring baris rekap duta tanpa memuat ulang seluruh halaman.
+     */
+    public function pilihStatusDuta(string $status): void
+    {
+        if (! in_array($status, ['semua', 'tanpa', 'ganda'], true)) {
+            return;
+        }
+
+        $this->statusDuta = $status;
     }
 
     public function urutkan(string $kolom): void
@@ -184,6 +211,25 @@ class ApmoSurveiWilayah extends Component
     public function render(RekapSurveiApmoWilayah $rekap)
     {
         $data = $rekap->rekap();
+
+        if ($this->tab === 'duta') {
+            // Tab rekap duta tidak membuka rincian isian: semua baris berasal dari master desa
+            // dan peta duta yang sama dengan tab desa, lalu disaring status dan kata kunci.
+            return view('livewire.backend.kormi.apmo.apmo-survei-wilayah', [
+                'baris' => $this->barisDuta($data['desa']),
+                'ringkasan' => $data['ringkasan'],
+                'kecamatanAktif' => null,
+                'desaBuka' => [],
+                'desaAktif' => null,
+                'isian' => ['total' => 0, 'baris' => []],
+                'kolomIsian' => KolomLaporanApmo::kolomIsian(),
+                // Rekap duta tidak diekspor: berkas Excel wilayah sudah memuat kolom duta,
+                // sedangkan angka "tanpa/ganda" hanya bermakna di layar ini.
+                'urlEksporRekap' => null,
+                'urlEksporDesa' => null,
+            ]);
+        }
+
         $semua = $this->tab === 'kecamatan' ? $data['kecamatan'] : $data['desa'];
 
         $baris = $rekap->saringDanUrut($semua, $this->cari, $this->urut, $this->arah);
@@ -221,6 +267,42 @@ class ApmoSurveiWilayah extends Component
             'urlEksporRekap' => $this->urlEkspor($this->tab),
             'urlEksporDesa' => $kecamatanAktif ? $this->urlEkspor('desa', $kecamatanAktif['id']) : null,
         ]);
+    }
+
+    /**
+     * Baris tab "Rekap Duta": seluruh desa/kelurahan master dengan jumlah duta hasil peta
+     * yang sama dengan tab desa.
+     *
+     * Saringan status memakai jumlah duta, bukan keberadaan kolom relasi, karena duta yang
+     * belum disetujui atau tidak aktif memang tidak dihitung sebagai duta desa. Urutan "total"
+     * pada tab ini berarti jumlah duta, bukan jumlah isian survei.
+     *
+     * @param  list<array<string, mixed>>  $desa
+     * @return list<array<string, mixed>>
+     */
+    private function barisDuta(array $desa): array
+    {
+        $koleksi = collect($desa);
+
+        $koleksi = match ($this->statusDuta) {
+            'tanpa' => $koleksi->where('jumlah_duta', '=', 0),
+            'ganda' => $koleksi->where('jumlah_duta', '>', 1),
+            default => $koleksi,
+        };
+
+        if (trim($this->cari) !== '') {
+            $kata = Str::lower(trim($this->cari));
+            $koleksi = $koleksi->filter(fn ($item) => Str::contains(Str::lower($item['nama']), $kata)
+                || ($item['wilayah'] && Str::contains(Str::lower($item['wilayah']), $kata)));
+        }
+
+        $kolomUtama = $this->urut === 'total' ? 'jumlah_duta' : 'nama';
+        $arah = $this->arah === 'desc' ? 'desc' : 'asc';
+
+        return $koleksi
+            ->sortBy([[$kolomUtama, $arah], ['nama', 'asc'], ['wilayah', 'asc']])
+            ->values()
+            ->all();
     }
 
     /**
