@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Duta Olahraga Desa & Kelurahan KORMI Kabupaten Bandung"
+        description="Direktori Duta Olahraga KORMI Kabupaten Bandung di 280 desa dan kelurahan dari 31 kecamatan sebagai penggerak olahraga masyarakat."
+        :canonical="url('/duta-olahraga')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Pendaftaran Duta Olahraga KORMI Kabupaten Bandung"
+        description="Formulir pendaftaran Duta Olahraga KORMI Kabupaten Bandung bagi warga desa dan kelurahan yang aktif menggerakkan olahraga masyarakat."
+        :canonical="route('dutaolahraga.daftar')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div class="min-h-[85vh] bg-gradient-to-b from-emerald-50/50 via-slate-50/60 to-white py-10">
     {{-- ============================================================ --}}
     {{-- TAMPILAN DESKTOP (tidak diubah)                               --}}

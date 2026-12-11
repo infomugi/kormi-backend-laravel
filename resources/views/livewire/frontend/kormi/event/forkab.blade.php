@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="FORKAB — Festival Olahraga Rekreasi Kabupaten Bandung"
+        description="Informasi Festival Olahraga Rekreasi Kabupaten Bandung (FORKAB): cabang olahraga, jadwal tahapan, kontingen kecamatan, dan klasemen akhir."
+        :canonical="route('forkab')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

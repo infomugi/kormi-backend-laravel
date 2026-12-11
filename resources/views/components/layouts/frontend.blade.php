@@ -4,7 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $title ?? 'KORMI Kabupaten Bandung - Website Resmi' }}</title>
-    <link rel="icon" href="{{ \App\Models\Core\PengaturanSitus::tautanFavicon() ?? asset('assets/image/logo-kormi.png') }}">
+    <link rel="icon" type="image/png" href="{{ \App\Models\Core\PengaturanSitus::tautanFavicon() ?? asset('assets/image/favicon.png') }}">
+    {{-- Layout ini hanya dipakai halaman partisipasi yang wajib login. --}}
+    <meta name="robots" content="noindex,follow">
     
     <!-- Google Fonts Plus Jakarta Sans -->
     <link rel="preconnect" href="https://fonts.googleapis.com">

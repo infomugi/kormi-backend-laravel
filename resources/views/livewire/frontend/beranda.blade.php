@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="KORMI Kabupaten Bandung — Portal Resmi Olahraga Masyarakat"
+        description="Portal resmi KORMI Kabupaten Bandung: informasi kelembagaan, induk organisasi olahraga, agenda FORKAB dan FOTRADKAB, berita, serta layanan masyarakat."
+        :canonical="route('beranda')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div class="space-y-0 text-slate-800">
     <!-- ========================================================== -->
     <!-- 1. HERO SECTION: UTAMA & PINTU GERBANG PORTAL KORMI       -->

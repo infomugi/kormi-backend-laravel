@@ -5,6 +5,7 @@ namespace App\Models\Content;
 use App\Models\Core\Pengguna;
 
 use App\Models\Core\ModelDasar;
+use App\Support\KontenBerita;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -97,6 +98,29 @@ class Berita extends ModelDasar
         return route('berita.gambar', ['slug' => $this->slug]);
     }
 
+    public function getIsiKontenHtmlAttribute(): string
+    {
+        return KontenBerita::keHtml($this->isi_konten);
+    }
+
+    /**
+     * Ringkasan layak tampil sebagai pull-quote.
+     *
+     * Data produksi memuat ringkasan pendek seperti "FORMASPROV JABAR" yang
+     * bukan kalimat pembuka; ambangnya disamakan dengan deskripsiSeo().
+     */
+    public function ringkasanLayak(int $minimal = 50): bool
+    {
+        return mb_strlen($this->ringkasanBersih()) >= $minimal;
+    }
+
+    private function ringkasanBersih(): string
+    {
+        $teks = html_entity_decode(strip_tags((string) $this->ringkasan), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim((string) preg_replace('/\s+/u', ' ', $teks));
+    }
+
     /**
      * Deskripsi ringkas untuk meta description / og:description.
      *
@@ -104,6 +128,8 @@ class Berita extends ModelDasar
      * "FORMASPROV JABAR" (14 karakter) yang tidak berguna sebagai deskripsi;
      * karenanya ringkasan hanya dipakai bila cukup panjang, selain itu diambil
      * dari isi artikel. Selalu satu baris, tanpa tag HTML, maksimal 160 karakter.
+     * Selalu membaca `isi_konten` RAW (bukan HTML hasil format tampilan) agar
+     * meta description tidak pernah berisi markup.
      */
     public function deskripsiSeo(int $maks = 160): string
     {
@@ -113,7 +139,7 @@ class Berita extends ModelDasar
             return trim((string) preg_replace('/\s+/u', ' ', $teks));
         };
 
-        $ringkasan = $rapikan($this->ringkasan);
+        $ringkasan = $this->ringkasanBersih();
         $sumber = mb_strlen($ringkasan) >= 50 ? $ringkasan : $rapikan($this->isi_konten);
 
         if (mb_strlen($sumber) <= $maks) {

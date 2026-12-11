@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Koordinator Kecamatan (Kordik) KORMI Kabupaten Bandung"
+        description="Daftar koordinator kecamatan (Kordik) KORMI Kabupaten Bandung di 31 kecamatan, lengkap dengan sekretaris, bendahara, dan kontak wilayah."
+        :canonical="url('/koordinator-kecamatan')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

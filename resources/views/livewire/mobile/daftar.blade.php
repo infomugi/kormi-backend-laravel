@@ -1,5 +1,15 @@
     {{-- Versi mobile dari /admin/daftar — desain mobile_kormi.html --}}
+    <x-slot:head>
+        <x-seo.meta
+            title="Daftar Akun - KORMI Kabupaten Bandung"
+            description="Pendaftaran akun baru KORMI Kabupaten Bandung. Akun aktif setelah disetujui administrator."
+            robots="noindex,follow"
+            image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+        />
+    </x-slot:head>
+
     <div class="kd-mobile min-h-screen">
+        <h1 style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;">Daftar Akun KORMI</h1>
         <div class="kd-header">
             <div class="kd-brand">
                 <div class="kd-brand-icon">K</div>

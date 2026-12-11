@@ -2021,6 +2021,10 @@ a [data-lucide] {
     margin-top: 0;
 }
 
+.kd-article > *:last-child {
+    margin-bottom: 0;
+}
+
 .kd-article p {
     margin: 0 0 12px;
 }
@@ -2078,6 +2082,115 @@ a [data-lucide] {
     background: #f7f9f1;
     border-radius: 0 14px 14px 0;
     font-weight: 600;
+}
+
+/* ========================================================= */
+/* ISI ARTIKEL BERITA (DESKTOP)                              */
+/* Tailwind preflight mereset margin <p> dan @tailwindcss/   */
+/* typography tidak terpasang, sehingga kelas `prose` di     */
+/* halaman detail tidak berefek. Aturan ini menggantikannya  */
+/* hanya untuk isi artikel hasil format KontenBerita.        */
+/* ========================================================= */
+.artikel-berita {
+    font-size: 1rem;
+    line-height: 1.8;
+    color: #334155;
+}
+
+.artikel-berita > *:first-child {
+    margin-top: 0;
+}
+
+.artikel-berita > *:last-child {
+    margin-bottom: 0;
+}
+
+.artikel-berita p {
+    margin: 0 0 1rem;
+}
+
+.artikel-berita p:last-child {
+    margin-bottom: 0;
+}
+
+.artikel-berita h2,
+.artikel-berita h3,
+.artikel-berita h4 {
+    margin: 1.75rem 0 0.75rem;
+    font-weight: 800;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    color: #0f172a;
+}
+
+.artikel-berita h2 {
+    font-size: 1.5rem;
+}
+
+.artikel-berita h3 {
+    font-size: 1.25rem;
+}
+
+.artikel-berita h4 {
+    font-size: 1.1rem;
+}
+
+.artikel-berita ul,
+.artikel-berita ol {
+    margin: 0 0 1rem;
+    padding-left: 1.5rem;
+}
+
+.artikel-berita ul {
+    list-style: disc;
+}
+
+.artikel-berita ol {
+    list-style: decimal;
+}
+
+.artikel-berita li {
+    margin-bottom: 0.35rem;
+}
+
+.artikel-berita blockquote {
+    margin: 1.25rem 0;
+    padding: 0.85rem 1.1rem;
+    border-left: 4px solid #059669;
+    border-radius: 0 0.75rem 0.75rem 0;
+    background: #f0fdf4;
+    font-weight: 600;
+    color: #1f2937;
+}
+
+.artikel-berita img {
+    max-width: 100%;
+    height: auto;
+    margin: 1.25rem 0;
+    border-radius: 1rem;
+}
+
+.artikel-berita a {
+    color: #047857;
+    font-weight: 600;
+    text-decoration: underline;
+}
+
+.artikel-berita strong {
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.artikel-berita hr {
+    margin: 2rem 0;
+    border: 0;
+    border-top: 1px solid #e2e8f0;
+}
+
+@media (min-width: 640px) {
+    .artikel-berita {
+        font-size: 1.0625rem;
+    }
 }
 
 /* ========================================================= */

@@ -87,7 +87,7 @@
         <div class="flex justify-between items-center mb-8">
             <div class="flex items-center gap-3">
                 <img src="{{ asset('assets/image/logo-kormi.png') }}" class="w-8 h-8 object-contain" alt="Logo Kormi" />
-                <h1 class="text-base font-black tracking-tight text-slate-900">KORMI</h1>
+                <span class="text-base font-black tracking-tight text-slate-900">KORMI</span>
             </div>
             <button @click="$wire.toggleMenu()" class="p-2 text-slate-500 hover:text-red-500 rounded-full" aria-label="Close menu">
                 <i data-lucide="x" class="w-6 h-6"></i>

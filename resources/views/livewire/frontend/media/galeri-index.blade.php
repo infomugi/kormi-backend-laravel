@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Galeri Kegiatan KORMI Kabupaten Bandung"
+        description="Dokumentasi foto kegiatan KORMI Kabupaten Bandung: festival olahraga, pembinaan inorga, senam masyarakat, dan momen kebersamaan pegiat olahraga."
+        :canonical="route('galeri')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div x-data="{ 
     lightbox: null, 
     currentIndex: 0,

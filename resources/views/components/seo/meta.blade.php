@@ -25,6 +25,12 @@
     'siteName' => 'KORMI Kabupaten Bandung',
     'locale' => 'id_ID',
     'publisherLogo' => asset('assets/image/logo-kormi.png'),
+    // Halaman publik: index,follow. Halaman autentikasi/area admin mengirim
+    // "noindex,follow" lewat prop ini.
+    'robots' => 'index,follow,max-image-preview:large',
+    // Rel prev/next hanya dicetak bila halaman menyediakan URL tetangganya.
+    'prevUrl' => null,
+    'nextUrl' => null,
 ])
 
 @php
@@ -62,10 +68,17 @@
     $judul = trim((string) $title);
     $deskripsi = $rapikan($description, 160);
     $kanonik = trim((string) $canonical);
-    $gambar = trim((string) $image);
+
+    // Satu sumber gambar bawaan: config('seo.default_image'). Path kosong atau
+    // null jatuh ke gambar bermerek 1200x630, bukan membiarkan og:image hilang.
+    $gambarBawaan = asset(config('seo.default_image', 'assets/image/og-default.jpg'));
+    $gambar = trim((string) $image) ?: $gambarBawaan;
     $altGambar = $rapikan($imageAlt, 200);
     $bagian = $rapikan($section, 120);
     $penulis = $rapikan($author, 120) ?: $siteName;
+    $metaRobot = trim((string) $robots) ?: 'index,follow,max-image-preview:large';
+    $sebelumnya = trim((string) $prevUrl);
+    $berikutnya = trim((string) $nextUrl);
     $terbitIso = $waktuIso($publishedAt);
     $ubahIso = $waktuIso($modifiedAt);
 
@@ -130,7 +143,13 @@
 @if($kanonik !== '')
     <link rel="canonical" href="{{ $kanonik }}">
 @endif
-<meta name="robots" content="index,follow,max-image-preview:large">
+@if($sebelumnya !== '')
+    <link rel="prev" href="{{ $sebelumnya }}">
+@endif
+@if($berikutnya !== '')
+    <link rel="next" href="{{ $berikutnya }}">
+@endif
+<meta name="robots" content="{{ $metaRobot }}">
 
 <meta property="og:site_name" content="{{ $siteName }}">
 <meta property="og:locale" content="{{ $locale }}">

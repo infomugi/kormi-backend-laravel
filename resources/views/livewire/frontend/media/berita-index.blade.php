@@ -1,3 +1,15 @@
+<x-slot:head>
+    <x-seo.meta
+        :title="$judulSeo"
+        :description="$deskripsiSeo"
+        :canonical="$kanonikSeo"
+        :image="$gambarSeo"
+        :image-alt="$gambarAltSeo ?: 'Logo KORMI Kabupaten Bandung pada latar hijau gelap'"
+        :prev-url="$tautanSebelumSeo"
+        :next-url="$tautanBerikutSeo"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

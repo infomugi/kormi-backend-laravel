@@ -6,6 +6,7 @@ use App\Models\Content\Berita;
 use App\Models\Content\KategoriBerita;
 use App\Models\Core\Pengguna;
 use App\Services\StorageService;
+use App\Support\KontenBerita;
 use App\Support\Slug;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
@@ -213,37 +214,41 @@ class BeritaForm extends Component
             case 'liputan':
                 $this->judul = $this->judul ?: 'Penyelenggaraan Kegiatan KORMI di Kabupaten Bandung';
                 $this->ringkasan = $this->ringkasan ?: 'KORMI Kabupaten Bandung sukses menggelar rangkaian kegiatan olahraga rekreasi yang diikuti ratusan pegiat dari berbagai kecamatan.';
-                $this->isi_konten = "SOREANG — Komite Olahraga Rekreasi Masyarakat Indonesia (KORMI) Kabupaten Bandung kembali menggelar agenda pembinaan dan perhelatan olahraga masyarakat yang berlangsung meriah.\n\n" .
-                    "Kegiatan ini dihadiri langsung oleh jajaran pengurus KORMI Kabupaten Bandung, perwakilan perangkat daerah, serta para pegiat dari induk-induk organisasi olahraga (INORGA).\n\n" .
-                    "### Semangat Kebersamaan & Kebugaran\n" .
-                    "Dalam sambutannya, pimpinan KORMI menegaskan pentingnya menumbuhkan budaya olahraga rekreasi demi terciptanya masyarakat yang sehat, bugar, dan berkarakter menuju Kabupaten Bandung yang Bedas.\n\n" .
-                    "> \"Olahraga rekreasi bukan sekadar mengejar prestasi medali, melainkan merajut persaudaraan dan kebahagiaan seluruh elemen masyarakat.\"\n\n" .
-                    "### Partisipasi Antusias Pegiat\n" .
-                    "Seluruh peserta menunjukkan antusiasme yang luar biasa sepanjang perhelatan. KORMI Kabupaten Bandung berkomitmen untuk terus menghadirkan ruang-ruang aktivitas fisik yang inklusif dan berkelanjutan bagi seluruh warga.";
+                $this->isi_konten = "<p>SOREANG — Komite Olahraga Rekreasi Masyarakat Indonesia (KORMI) Kabupaten Bandung kembali menggelar agenda pembinaan dan perhelatan olahraga masyarakat yang berlangsung meriah.</p>\n\n" .
+                    "<p>Kegiatan ini dihadiri langsung oleh jajaran pengurus KORMI Kabupaten Bandung, perwakilan perangkat daerah, serta para pegiat dari induk-induk organisasi olahraga (INORGA).</p>\n\n" .
+                    "<h3>Semangat Kebersamaan &amp; Kebugaran</h3>\n" .
+                    "<p>Dalam sambutannya, pimpinan KORMI menegaskan pentingnya menumbuhkan budaya olahraga rekreasi demi terciptanya masyarakat yang sehat, bugar, dan berkarakter menuju Kabupaten Bandung yang Bedas.</p>\n\n" .
+                    "<blockquote>\"Olahraga rekreasi bukan sekadar mengejar prestasi medali, melainkan merajut persaudaraan dan kebahagiaan seluruh elemen masyarakat.\"</blockquote>\n\n" .
+                    "<h3>Partisipasi Antusias Pegiat</h3>\n" .
+                    "<p>Seluruh peserta menunjukkan antusiasme yang luar biasa sepanjang perhelatan. KORMI Kabupaten Bandung berkomitmen untuk terus menghadirkan ruang-ruang aktivitas fisik yang inklusif dan berkelanjutan bagi seluruh warga.</p>";
                 break;
 
             case 'siaran_pers':
                 $this->judul = $this->judul ?: 'Siaran Pers: KORMI Kabupaten Bandung Umumkan Langkah Strategis Pembinaan INORGA';
                 $this->ringkasan = $this->ringkasan ?: 'Pernyataan resmi KORMI Kabupaten Bandung mengenai arah kebijakan dan akselerasi program olahraga masyarakat tahun 2026.';
-                $this->isi_konten = "SIARAN PERS RESMI\nKORMI KABUPATEN BANDUNG\nNomor: SP/KORMI-BDG/" . date('Y') . "/01\n\n" .
-                    "SOREANG, " . Carbon::now()->translatedFormat('d F Y') . " — KORMI Kabupaten Bandung merilis pernyataan resmi terkait langkah-langkah percepatan pembinaan keolahragaan masyarakat.\n\n" .
-                    "## Poin-Poin Utama Kebijakan:\n" .
-                    "1. Penguatan kelembagaan 31 Koordinator Kecamatan (Kordik).\n" .
-                    "2. Pemasalan program olahraga tradisional (OTKB), kebugaran (OKK), dan petualangan (OPT) hingga tingkat desa.\n" .
-                    "3. Standardisasi sertifikasi juri dan instruktur SDI berlisensi resmi.\n\n" .
-                    "Sekretariat KORMI Kabupaten Bandung mengimbau seluruh Inorga terdaftar untuk terus mengoordinasikan agenda kerja agar selaras dengan target kebugaran nasional.";
+                $this->isi_konten = "<p>SIARAN PERS RESMI<br>KORMI KABUPATEN BANDUNG<br>Nomor: SP/KORMI-BDG/" . date('Y') . "/01</p>\n\n" .
+                    "<p>SOREANG, " . Carbon::now()->translatedFormat('d F Y') . " — KORMI Kabupaten Bandung merilis pernyataan resmi terkait langkah-langkah percepatan pembinaan keolahragaan masyarakat.</p>\n\n" .
+                    "<h2>Poin-Poin Utama Kebijakan:</h2>\n" .
+                    "<ol>\n" .
+                    "<li>Penguatan kelembagaan 31 Koordinator Kecamatan (Kordik).</li>\n" .
+                    "<li>Pemasalan program olahraga tradisional (OTKB), kebugaran (OKK), dan petualangan (OPT) hingga tingkat desa.</li>\n" .
+                    "<li>Standardisasi sertifikasi juri dan instruktur SDI berlisensi resmi.</li>\n" .
+                    "</ol>\n\n" .
+                    "<p>Sekretariat KORMI Kabupaten Bandung mengimbau seluruh Inorga terdaftar untuk terus mengoordinasikan agenda kerja agar selaras dengan target kebugaran nasional.</p>";
                 break;
 
             case 'pengumuman':
                 $this->judul = $this->judul ?: 'Pengumuman Resmi KORMI Kabupaten Bandung';
                 $this->ringkasan = $this->ringkasan ?: 'Informasi penting dan jadwal agenda terbaru untuk seluruh jajaran INORGA dan pegiat olahraga masyarakat.';
-                $this->isi_konten = "Diberitahukan kepada seluruh Pengurus Induk Organisasi Olahraga (INORGA) dan Koordinator Kecamatan KORMI se-Kabupaten Bandung:\n\n" .
-                    "Sehubungan dengan persiapan agenda mendatang, berikut kami sampaikan jadwal dan ketentuan teknis:\n\n" .
-                    "- **Agenda**: Rapat Kerja & Sosialisasi Petunjuk Teknis\n" .
-                    "- **Hari/Tanggal**: " . Carbon::now()->addDays(3)->translatedFormat('l, d F Y') . "\n" .
-                    "- **Waktu**: 09.00 WIB s.d Selesai\n" .
-                    "- **Tempat**: Sekretariat KORMI Kabupaten Bandung\n\n" .
-                    "Mengingat pentingnya agenda tersebut, dimohon kehadiran tepat waktu perwakilan resmi masing-masing organisasi. Atas perhatian dan kerjasamanya kami ucapkan terima kasih.";
+                $this->isi_konten = "<p>Diberitahukan kepada seluruh Pengurus Induk Organisasi Olahraga (INORGA) dan Koordinator Kecamatan KORMI se-Kabupaten Bandung:</p>\n\n" .
+                    "<p>Sehubungan dengan persiapan agenda mendatang, berikut kami sampaikan jadwal dan ketentuan teknis:</p>\n\n" .
+                    "<ul>\n" .
+                    "<li><strong>Agenda</strong>: Rapat Kerja &amp; Sosialisasi Petunjuk Teknis</li>\n" .
+                    "<li><strong>Hari/Tanggal</strong>: " . Carbon::now()->addDays(3)->translatedFormat('l, d F Y') . "</li>\n" .
+                    "<li><strong>Waktu</strong>: 09.00 WIB s.d Selesai</li>\n" .
+                    "<li><strong>Tempat</strong>: Sekretariat KORMI Kabupaten Bandung</li>\n" .
+                    "</ul>\n\n" .
+                    "<p>Mengingat pentingnya agenda tersebut, dimohon kehadiran tepat waktu perwakilan resmi masing-masing organisasi. Atas perhatian dan kerjasamanya kami ucapkan terima kasih.</p>";
                 break;
         }
 
@@ -326,7 +331,9 @@ class BeritaForm extends Component
             'kategori_id'       => $this->kategori_id,
             'penulis_id'        => $penulisId,
             'ringkasan'         => $this->ringkasan,
-            'isi_konten'        => $this->isi_konten,
+            // Naskah plain text dinormalkan menjadi paragraf HTML saat simpan;
+            // konten yang sudah HTML dikembalikan apa adanya.
+            'isi_konten'        => KontenBerita::keHtml($this->isi_konten),
             'gambar_utama'      => $pathGambar,
             'keterangan_gambar' => $this->keterangan_gambar ?: null,
             'status_publikasi'  => $this->status_publikasi,

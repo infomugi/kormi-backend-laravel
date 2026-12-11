@@ -126,6 +126,9 @@ Route::get('/berita/{slug}/gambar', \App\Http\Controllers\BeritaGambarController
 
 Route::get('/galeri', GaleriIndex::class)->name('galeri');
 
+// Sitemap publik (controller, bukan closure, agar route:cache tetap jalan).
+Route::get('/sitemap.xml', \App\Http\Controllers\SitemapController::class)->name('sitemap');
+
 // 4. Unduhan & Kontak
 Route::get('/unduhan', UnduhanIndex::class)->name('unduhan');
 Route::get('/kontak', Kontak::class)->name('kontak');

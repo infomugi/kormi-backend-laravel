@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Sarana & Prasarana Olahraga KORMI Kabupaten Bandung"
+        description="Direktori sarana dan prasarana olahraga masyarakat di Kabupaten Bandung: fasilitas per kecamatan, jenis olahraga, dan alamat lokasi."
+        :canonical="route('sapras')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="FOTRADKAB — Festival Olahraga Tradisional Kabupaten Bandung"
+        description="Informasi Festival Olahraga Tradisional Kabupaten Bandung (FOTRADKAB): cabang permainan rakyat, jadwal, peserta kecamatan, dan klasemen."
+        :canonical="route('fotradkab')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Susunan Pengurus KORMI Kabupaten Bandung"
+        description="Susunan pengurus KORMI Kabupaten Bandung masa bakti aktif: dewan pembina, pengurus harian, dan komisi OTKB, OKK, serta OPT beserta bidang tugasnya."
+        :canonical="url('/pengurus')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

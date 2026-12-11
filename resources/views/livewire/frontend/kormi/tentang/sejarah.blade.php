@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Sejarah & Kilas Perjalanan KORMI Kabupaten Bandung"
+        description="Kilas perjalanan KORMI Kabupaten Bandung dari era perintisan FOMI, transformasi FORMI, hingga penguatan kelembagaan olahraga rekreasi masyarakat."
+        :canonical="url('/sejarah')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Visi & Misi KORMI Kabupaten Bandung"
+        description="Visi dan misi KORMI Kabupaten Bandung dalam mewujudkan masyarakat sehat, bugar, dan berdaya saing melalui olahraga rekreasi menuju Indonesia Bugar 2045."
+        :canonical="url('/visi-misi')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

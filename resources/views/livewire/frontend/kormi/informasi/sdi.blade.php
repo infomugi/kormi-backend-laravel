@@ -1,3 +1,12 @@
+<x-slot:head>
+    <x-seo.meta
+        title="Sumber Daya Insani (SDI) KORMI Kabupaten Bandung"
+        description="Program pelatihan, sertifikasi, dan pengembangan sumber daya insani olahraga rekreasi KORMI Kabupaten Bandung beserta jadwal pendaftarannya."
+        :canonical="route('sdi')"
+        image-alt="Logo KORMI Kabupaten Bandung pada latar hijau gelap"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER SECTION --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">

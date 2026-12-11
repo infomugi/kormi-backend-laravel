@@ -90,15 +90,15 @@
             </div>
 
             {{-- Lead Paragraph Quote --}}
-            @if(!empty($berita->ringkasan))
+            @if($berita->ringkasanLayak())
                 <div class="p-6 sm:p-8 rounded-3xl bg-slate-50 border-l-4 border-emerald-500 text-slate-800 text-base md:text-lg font-semibold leading-relaxed mb-10 shadow-xs">
                     "{{ $berita->ringkasan }}"
                 </div>
             @endif
 
             {{-- Main Rich Body Content --}}
-            <article class="prose prose-slate prose-base sm:prose-lg max-w-none text-slate-700 leading-relaxed font-normal">
-                {!! $berita->isi_konten !!}
+            <article class="artikel-berita prose prose-slate prose-base sm:prose-lg max-w-none text-slate-700 leading-relaxed font-normal">
+                {!! $berita->isi_konten_html !!}
             </article>
 
             {{-- Action & Share Toolbar --}}

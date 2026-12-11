@@ -42,7 +42,7 @@
             <span class="kd-chip">{{ $berita->estimasi_menit_baca }} menit baca</span>
         </div>
 
-        <h2 class="kd-article-title">{{ $berita->judul }}</h2>
+        <h1 class="kd-article-title">{{ $berita->judul }}</h1>
 
         <p class="kd-article-meta">
             <i data-lucide="user"></i>
@@ -55,12 +55,12 @@
             <img src="{{ $berita->gambar_url }}" alt="{{ $berita->judul }}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=800'">
         </div>
 
-        @if(!empty($berita->ringkasan))
+        @if($berita->ringkasanLayak())
             <p class="kd-article-lead">{{ $berita->ringkasan }}</p>
         @endif
 
         <div class="kd-article">
-            {!! $berita->isi_konten !!}
+            {!! $berita->isi_konten_html !!}
         </div>
 
         @if($beritaTerkait->isNotEmpty())

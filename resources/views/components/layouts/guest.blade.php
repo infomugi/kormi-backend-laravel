@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? 'Login - KORMI CMS' }}</title>
-    <link rel="icon" href="{{ \App\Models\Core\PengaturanSitus::tautanFavicon() ?? asset('assets/image/logo-kormi.png') }}">
+    <link rel="icon" type="image/png" href="{{ \App\Models\Core\PengaturanSitus::tautanFavicon() ?? asset('assets/image/favicon.png') }}">
+    {{-- Layout autentikasi (masuk/daftar/lupa kata sandi): jangan diindeks. --}}
+    <meta name="robots" content="noindex,follow">
     
     <!-- Google Fonts Plus Jakarta Sans / Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">

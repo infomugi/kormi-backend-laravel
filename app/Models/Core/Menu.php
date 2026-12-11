@@ -116,7 +116,7 @@ class Menu extends Model
                     ['nama' => 'Sejarah KORMI', 'tautan' => '/sejarah', 'icon' => 'book-open', 'urutan' => 1],
                     ['nama' => 'Visi & Misi', 'tautan' => '/visi-misi', 'icon' => 'target', 'urutan' => 2],
                     ['nama' => 'Struktur Pengurus', 'tautan' => '/pengurus', 'icon' => 'users', 'urutan' => 3],
-                    ['nama' => 'KORCAM (Koordinator Kecamatan)', 'tautan' => '/kordik-kecamatan', 'icon' => 'map-pin', 'urutan' => 4],
+                    ['nama' => 'KORCAM (Koordinator Kecamatan)', 'tautan' => '/koordinator-kecamatan', 'icon' => 'map-pin', 'urutan' => 4],
                     ['nama' => 'Program Kerja', 'tautan' => '/proker', 'icon' => 'calendar-check', 'urutan' => 5],
                 ]
             ],
