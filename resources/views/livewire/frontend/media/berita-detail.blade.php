@@ -1,3 +1,27 @@
+@php
+    // Nilai SEO dihitung sekali di sini supaya meta, JSON-LD, dan tombol bagikan
+    // memakai URL yang sama. Bukan url()->current(): pada wire:navigate alamat
+    // current bisa berupa endpoint update Livewire, bukan halaman artikel.
+    $seoKanonik = route('berita.detail', $berita->slug);
+    $seoDeskripsi = $berita->deskripsiSeo();
+    $seoGambar = $berita->gambar_seo_url ?: asset('assets/image/event-card-bg.jpg');
+@endphp
+
+<x-slot:head>
+    <x-seo.meta
+        :title="$berita->judul"
+        :description="$seoDeskripsi"
+        :image="$seoGambar"
+        :image-alt="$berita->keterangan_gambar ?: $berita->judul"
+        :canonical="$seoKanonik"
+        type="article"
+        :published-at="$berita->tanggal_publikasi"
+        :modified-at="$berita->diperbarui_pada"
+        :section="$berita->kategori?->nama_kategori ?: 'Umum'"
+        :author="$berita->penulis?->nama_lengkap ?: 'Redaksi KORMI'"
+    />
+</x-slot:head>
+
 <div>
     {{-- 1. HERO HEADER WITH CLEAN EDITORIAL TITLE --}}
     <section class="relative min-h-[44vh] flex items-center justify-center pt-28 pb-14 overflow-hidden bg-slate-950 -mt-24">
@@ -91,7 +115,7 @@
                 <div class="flex items-center gap-2.5">
                     <span class="text-xs font-black text-slate-400 uppercase tracking-wider mr-1">Bagikan Artikel:</span>
                     <a 
-                        href="https://api.whatsapp.com/send?text={{ urlencode($berita->judul . ' - ' . url()->current()) }}" 
+                        href="https://api.whatsapp.com/send?text={{ urlencode($berita->judul . ' - ' . $seoKanonik) }}" 
                         target="_blank" 
                         rel="noopener noreferrer" 
                         class="w-10 h-10 rounded-2xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white flex items-center justify-center transition-all border border-emerald-200/80 shadow-xs" 
@@ -100,7 +124,7 @@
                         <i data-lucide="message-circle" class="w-4 h-4"></i>
                     </a>
                     <a 
-                        href="https://facebook.com/sharer/sharer.php?u={{ urlencode(url()->current()) }}" 
+                        href="https://facebook.com/sharer/sharer.php?u={{ urlencode($seoKanonik) }}" 
                         target="_blank" 
                         rel="noopener noreferrer" 
                         class="w-10 h-10 rounded-2xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white flex items-center justify-center transition-all border border-blue-200/80 shadow-xs" 

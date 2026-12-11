@@ -118,6 +118,12 @@ Route::get('/sapras', Sapras::class)->name('sapras');
 // 3. Media
 Route::get('/berita', BeritaIndex::class)->name('berita');
 Route::get('/berita/{slug}', BeritaDetail::class)->name('berita.detail');
+
+// Gambar sampul publik yang stabil untuk og:image (bukan pre-signed URL).
+// Wajib controller (bukan closure) agar `route:cache` di entrypoint produksi tetap jalan.
+Route::get('/berita/{slug}/gambar', \App\Http\Controllers\BeritaGambarController::class)
+    ->name('berita.gambar');
+
 Route::get('/galeri', GaleriIndex::class)->name('galeri');
 
 // 4. Unduhan & Kontak

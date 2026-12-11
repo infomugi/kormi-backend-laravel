@@ -71,6 +71,60 @@ class Berita extends ModelDasar
             ?? 'https://images.unsplash.com/photo-1517649763962-0c623066013b?q=80&w=800';
     }
 
+    /**
+     * URL gambar yang stabil untuk og:image / twitter:image.
+     *
+     * Berbeda dari getGambarUrlAttribute() yang memakai pre-signed URL berumur
+     * 12 jam (berubah setiap render, 403 setelah kedaluwarsa di cache sharer),
+     * accessor ini mengarah ke rute publik /berita/{slug}/gambar yang menyajikan
+     * bytes langsung dari disk upload. URL eksternal diteruskan apa adanya.
+     *
+     * Mengembalikan null bila kolom kosong supaya pemanggil bisa memakai gambar
+     * brand statis — bukan URL Unsplash generik — sebagai og:image cadangan.
+     */
+    public function getGambarSeoUrlAttribute(): ?string
+    {
+        $path = trim((string) $this->gambar_utama);
+
+        if ($path === '') {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        return route('berita.gambar', ['slug' => $this->slug]);
+    }
+
+    /**
+     * Deskripsi ringkas untuk meta description / og:description.
+     *
+     * Kolom ringkasan di produksi bisa saja berisi label pendek seperti
+     * "FORMASPROV JABAR" (14 karakter) yang tidak berguna sebagai deskripsi;
+     * karenanya ringkasan hanya dipakai bila cukup panjang, selain itu diambil
+     * dari isi artikel. Selalu satu baris, tanpa tag HTML, maksimal 160 karakter.
+     */
+    public function deskripsiSeo(int $maks = 160): string
+    {
+        $rapikan = static function (?string $html): string {
+            $teks = html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+            return trim((string) preg_replace('/\s+/u', ' ', $teks));
+        };
+
+        $ringkasan = $rapikan($this->ringkasan);
+        $sumber = mb_strlen($ringkasan) >= 50 ? $ringkasan : $rapikan($this->isi_konten);
+
+        if (mb_strlen($sumber) <= $maks) {
+            return $sumber;
+        }
+
+        // Str::limit menambahkan "..." di luar batas; sisakan 3 karakter agar
+        // total tetap <= $maks.
+        return rtrim((string) Str::limit($sumber, max(1, $maks - 3), '...'));
+    }
+
     public function getEstimasiMenitBacaAttribute(): int
     {
         $jumlahKata = str_word_count(strip_tags($this->isi_konten ?? ''));

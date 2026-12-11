@@ -26,6 +26,9 @@
             }
         }
     </style>
+
+    {{-- Slot `head` diteruskan Livewire dari template komponen halaman. --}}
+    {{ $head ?? '' }}
 </head>
 <body class="min-h-screen bg-slate-100 antialiased overflow-x-hidden">
     <div class="mx-auto w-full max-w-[480px] min-h-screen bg-white shadow-xl">

@@ -1,3 +1,24 @@
+@php
+    // Versi mobile menduplikasi artikel, jadi canonical diarahkan ke URL desktop
+    // agar sinyal SEO tidak terpecah.
+    $seoKanonik = route('berita.detail', $berita->slug);
+@endphp
+
+<x-slot:head>
+    <x-seo.meta
+        :title="$berita->judul"
+        :description="$berita->deskripsiSeo()"
+        :image="$berita->gambar_seo_url ?: asset('assets/image/event-card-bg.jpg')"
+        :image-alt="$berita->keterangan_gambar ?: $berita->judul"
+        :canonical="$seoKanonik"
+        type="article"
+        :published-at="$berita->tanggal_publikasi"
+        :modified-at="$berita->diperbarui_pada"
+        :section="$berita->kategori?->nama_kategori ?: 'Umum'"
+        :author="$berita->penulis?->nama_lengkap ?: 'Redaksi KORMI'"
+    />
+</x-slot:head>
+
 {{-- Detail berita mobile — desain mobile_kormi.html --}}
 <div class="kd-mobile min-h-screen">
     <div class="kd-header">

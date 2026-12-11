@@ -18,6 +18,11 @@
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
     </style>
+
+    {{-- Slot `head` diteruskan Livewire dari template komponen halaman
+         (SupportPageComponents::renderContentsIntoLayout). Halaman yang tidak
+         mendeklarasikannya tidak mencetak apa pun. --}}
+    {{ $head ?? '' }}
 </head>
 <body class="min-h-screen bg-white text-slate-900 transition-colors duration-500 overflow-x-hidden selection:bg-emerald-600 selection:text-white">
     
