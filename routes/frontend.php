@@ -107,6 +107,11 @@ Route::middleware(['arahkan.mobile:mobile.daftar-duta', 'throttle:30,1'])->group
 Route::get('/proker', Proker::class);
 Route::get('/program-kerja', Proker::class);
 
+// Alias lama yang sudah beredar/masuk menu produksi. Redirect permanen agar
+// tautan mati tidak 404; URL kanonik tetap /koordinator-kecamatan.
+// Route::redirect bukan closure, jadi aman untuk `route:cache`.
+Route::redirect('/kordik-kecamatan', '/koordinator-kecamatan', 301);
+
 // 2. Informasi & Inorga
 Route::get('/inorga', InorgaIndex::class)->name('inorga');
 Route::get('/fotradkab', Fotradkab::class)->name('fotradkab');
@@ -121,7 +126,22 @@ Route::get('/berita/{slug}', BeritaDetail::class)->name('berita.detail');
 
 // Gambar sampul publik yang stabil untuk og:image (bukan pre-signed URL).
 // Wajib controller (bukan closure) agar `route:cache` di entrypoint produksi tetap jalan.
+//
+// Dikeluarkan dari sesi/CSRF: responsnya `Cache-Control: public, max-age=86400`
+// dan dipakai crawler (Facebook/WhatsApp/X) yang tidak punya sesi. Selama rute
+// ini masih memakai StartSession + ValidateCsrfToken, setiap permintaan gambar
+// ikut menulis Set-Cookie: laravel_session + XSRF-TOKEN — cookie pribadi pada
+// respons yang boleh di-cache bersama, dan dua query sesi per artikel untuk
+// halaman yang hanya mengembalikan bytes statis. Rute ini tidak membaca
+// session(), tidak punya form, dan tidak memakai fitur Livewire apa pun,
+// jadi tanpa sesi ia tetap utuh. EncryptCookies dan SubstituteBindings sengaja
+// dipertahankan (bukan middleware sesi).
 Route::get('/berita/{slug}/gambar', \App\Http\Controllers\BeritaGambarController::class)
+    ->withoutMiddleware([
+        \Illuminate\Session\Middleware\StartSession::class,
+        \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+        \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+    ])
     ->name('berita.gambar');
 
 Route::get('/galeri', GaleriIndex::class)->name('galeri');

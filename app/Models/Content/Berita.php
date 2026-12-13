@@ -91,8 +91,24 @@ class Berita extends ModelDasar
             return null;
         }
 
+        // URL absolut (http/https) dipakai apa adanya: ia diambil langsung dari
+        // CDN oleh crawler, bukan lewat rute /berita/{slug}/gambar, sehingga
+        // daftar ekstensi raster tidak berlaku. URL stok seperti
+        // https://images.unsplash.com/photo-…?ixlib=… tidak punya ekstensi sama
+        // sekali di path-nya padahal merespons image/jpeg — menyaringnya di sini
+        // justru membuat artikel kehilangan sampul aslinya.
         if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
             return $path;
+        }
+
+        // Yang disaring hanyalah path disk privat: rute /berita/{slug}/gambar
+        // hanya mau menyajikan jpg/jpeg/png/webp/gif. Sampul svg/ico/PDF akan
+        // 404 di rute itu, jadi jatuh ke gambar brand bawaan sejak di meta.
+        $jalur = (string) parse_url($path, PHP_URL_PATH);
+        $ekstensi = strtolower(pathinfo($jalur, PATHINFO_EXTENSION));
+
+        if (! in_array($ekstensi, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+            return null;
         }
 
         return route('berita.gambar', ['slug' => $this->slug]);

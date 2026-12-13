@@ -6,7 +6,6 @@ use App\Models\Content\Berita;
 use App\Models\Content\KategoriBerita;
 use App\Models\Core\Pengguna;
 use App\Services\StorageService;
-use App\Support\KontenBerita;
 use App\Support\Slug;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
@@ -331,9 +330,10 @@ class BeritaForm extends Component
             'kategori_id'       => $this->kategori_id,
             'penulis_id'        => $penulisId,
             'ringkasan'         => $this->ringkasan,
-            // Naskah plain text dinormalkan menjadi paragraf HTML saat simpan;
-            // konten yang sudah HTML dikembalikan apa adanya.
-            'isi_konten'        => KontenBerita::keHtml($this->isi_konten),
+            // Simpan MENTAH apa adanya: API /api/v1/berita mengembalikan kolom ini
+            // dan konsumen lain tidak boleh menerima markup <p> literal. Format
+            // paragraf diterapkan di sisi render (Berita::isi_konten_html).
+            'isi_konten'        => $this->isi_konten,
             'gambar_utama'      => $pathGambar,
             'keterangan_gambar' => $this->keterangan_gambar ?: null,
             'status_publikasi'  => $this->status_publikasi,

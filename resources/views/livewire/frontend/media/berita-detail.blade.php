@@ -4,7 +4,7 @@
     // current bisa berupa endpoint update Livewire, bukan halaman artikel.
     $seoKanonik = route('berita.detail', $berita->slug);
     $seoDeskripsi = $berita->deskripsiSeo();
-    $seoGambar = $berita->gambar_seo_url ?: asset('assets/image/event-card-bg.jpg');
+    $seoGambar = $berita->gambar_seo_url ?: asset((string) config('seo.default_image'));
 @endphp
 
 <x-slot:head>

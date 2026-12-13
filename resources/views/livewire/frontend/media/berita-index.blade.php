@@ -3,6 +3,7 @@
         :title="$judulSeo"
         :description="$deskripsiSeo"
         :canonical="$kanonikSeo"
+        :robots="$robotsSeo"
         :image="$gambarSeo"
         :image-alt="$gambarAltSeo ?: 'Logo KORMI Kabupaten Bandung pada latar hijau gelap'"
         :prev-url="$tautanSebelumSeo"

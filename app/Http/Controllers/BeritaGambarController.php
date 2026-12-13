@@ -20,6 +20,10 @@ use Symfony\Component\HttpFoundation\Response;
  * Hanya artikel published (dan tidak terhapus) yang boleh diakses; draft,
  * arsip, atau slug yang tidak ada menghasilkan 404. Rute ini tidak menaikkan
  * jumlah_dilihat dan tidak membutuhkan sesi/CSRF.
+ *
+ * Artikel published yang sampulnya kosong / objeknya hilang / stream-nya gagal
+ * membaca menghasilkan 302 ke gambar brand config('seo.default_image') dengan
+ * Cache-Control pendek, bukan 404, supaya share preview tetap punya gambar.
  */
 class BeritaGambarController extends Controller
 {
@@ -41,8 +45,10 @@ class BeritaGambarController extends Controller
 
         $path = trim((string) $berita->gambar_utama);
 
+        // Artikel published tanpa sampul: jangan 404 ke crawler, sajikan
+        // gambar brand bawaan supaya share preview tetap punya gambar.
         if ($path === '') {
-            abort(Response::HTTP_NOT_FOUND);
+            return $this->gambarBawaan();
         }
 
         // URL eksternal: teruskan tanpa mengunduh ulang.
@@ -62,14 +68,17 @@ class BeritaGambarController extends Controller
         $disk = app(StorageService::class)->disk();
         $penyimpanan = Storage::disk($disk);
 
+        // Objek hilang/tak terbaca pada artikel published jatuh ke gambar brand.
+        // Redirect 302 tidak di-cache permanen; crawler akan mengambil ulang
+        // dan membaca og:image brand yang juga dipakai halaman detail.
         if (! $penyimpanan->exists($path)) {
-            abort(Response::HTTP_NOT_FOUND);
+            return $this->gambarBawaan();
         }
 
         $stream = $penyimpanan->readStream($path);
 
         if (! is_resource($stream)) {
-            abort(Response::HTTP_NOT_FOUND);
+            return $this->gambarBawaan();
         }
 
         return response()->stream(function () use ($stream): void {
@@ -84,5 +93,37 @@ class BeritaGambarController extends Controller
             'Cache-Control' => 'public, max-age=86400',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /**
+     * Fallback gambar brand untuk artikel published yang sampulnya kosong,
+     * hilang di bucket, atau tidak terbaca.
+     *
+     * Kenapa redirect (bukan stream bytes): berkas og-default.jpg ada di folder
+     * public dan sudah disajikan web server/CDN sebagai berkas statis, jadi
+     * lebih murah daripada dibaca ulang lewat PHP setiap kali crawler mampir.
+     *
+     * Kenapa 302 dengan Cache-Control pendek (bukan 301/max-age=86400):
+     * URL /berita/{slug}/gambar harus tetap stabil, TAPI isinya boleh berubah
+     * menjadi sampul asli begitu admin mengunggah gambar. Redirect permanen atau
+     * cache 24 jam akan "mengunci" gambar brand di cache Facebook/WhatsApp
+     * sehingga preview artikel tetap salah sampai entri cache-nya kedaluwarsa.
+     * 302 + max-age=300 membuat fallback cepat diperbaiki tanpa 500/404.
+     */
+    private function gambarBawaan(): Response
+    {
+        $gambarBrand = (string) config('seo.default_image');
+
+        // Berkas brand tidak ada di disk publik: lebih baik 404 jujur daripada
+        // redirect ke URL yang juga 404 (crawler menyimpan entri kosong).
+        if ($gambarBrand === '' || ! is_readable(public_path($gambarBrand))) {
+            abort(Response::HTTP_NOT_FOUND);
+        }
+
+        return redirect()->away(asset($gambarBrand))
+            ->withHeaders([
+                'Cache-Control' => 'public, max-age=300',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
     }
 }

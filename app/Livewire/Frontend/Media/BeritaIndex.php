@@ -65,6 +65,7 @@ class BeritaIndex extends Component
         | - Kategori yang dikenal menunjuk ke dirinya sendiri dengan query yang
         |   dinormalkan (hanya kategori + page), parameter lain diabaikan.
         | - Halaman 1 selalu canonical tanpa ?page; halaman >=2 menunjuk dirinya.
+        | - Halaman di luar jumlah halaman nyata: canonical ke basis + noindex,follow.
         */
         $cariAktif = trim((string) request()->query('cari', '')) !== '';
         $kategoriDiminta = (string) request()->query('kategori', '');
@@ -72,6 +73,13 @@ class BeritaIndex extends Component
             ? $kategoriList->firstWhere('slug', $kategoriDiminta)
             : null;
         $halaman = $beritaList->currentPage();
+
+        // Halaman di luar rentang nyata (mis. /berita?page=99 saat hanya ada 3
+        // halaman) menampilkan daftar kosong. Halaman itu tidak boleh menjadi
+        // entri indexable dan tidak boleh punya canonical sendiri: ia menunjuk
+        // ke basis daftar (atau basis kategori), ditandai noindex,follow, dan
+        // tanpa rel prev/next. Tidak ada redirect dan tidak ada perubahan UI.
+        $halamanLewat = $halaman > max(1, $beritaList->lastPage());
 
         // Parameter yang boleh muncul di canonical hanyalah page dan kategori
         // (kategori hanya bila slug-nya dikenal). Pencarian dan parameter asing
@@ -91,7 +99,7 @@ class BeritaIndex extends Component
             }
         }
 
-        $batasiHalaman = $cariAktif || $adaParameterAsing;
+        $batasiHalaman = $cariAktif || $adaParameterAsing || $halamanLewat;
 
         $urlHalaman = function (int $nomor) use ($kategoriAktif, $batasiHalaman): ?string {
             if ($batasiHalaman) {
@@ -111,7 +119,12 @@ class BeritaIndex extends Component
             return $query === [] ? route('berita') : route('berita') . '?' . http_build_query($query);
         };
 
-        $kanonik = $urlHalaman($halaman) ?? route('berita');
+        // Basis daftar: tanpa ?page, ?kategori hanya bila slug-nya dikenal.
+        $urlBasis = $kategoriAktif
+            ? route('berita') . '?' . http_build_query(['kategori' => $kategoriAktif->slug])
+            : route('berita');
+
+        $kanonik = $urlHalaman($halaman) ?? $urlBasis;
 
         $judulSeo = $kategoriAktif
             ? 'Berita Kategori ' . $kategoriAktif->nama_kategori
@@ -148,6 +161,7 @@ class BeritaIndex extends Component
             'beritaList' => $beritaList,
             'beritaUtama' => $beritaUtama,
             'kanonikSeo' => $kanonik,
+            'robotsSeo' => $halamanLewat ? 'noindex,follow' : 'index,follow,max-image-preview:large',
             'judulSeo' => $judulSeo,
             'deskripsiSeo' => $deskripsiSeo,
             'gambarSeo' => $gambarSeo,

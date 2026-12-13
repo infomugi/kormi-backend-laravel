@@ -8,7 +8,7 @@
     <x-seo.meta
         :title="$berita->judul"
         :description="$berita->deskripsiSeo()"
-        :image="$berita->gambar_seo_url ?: asset('assets/image/event-card-bg.jpg')"
+        :image="$berita->gambar_seo_url ?: asset((string) config('seo.default_image'))"
         :image-alt="$berita->keterangan_gambar ?: $berita->judul"
         :canonical="$seoKanonik"
         type="article"

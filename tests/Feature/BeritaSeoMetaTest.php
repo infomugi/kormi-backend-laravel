@@ -19,9 +19,13 @@ use Tests\TestCase;
  *     identik antar-render, tanpa parameter X-Amz-*.
  *  3. Deskripsi diambil dari isi artikel bila kolom ringkasan terlalu pendek
  *     (data produksi: "FORMASPROV JABAR"), maksimal 160 karakter.
- *  4. Tanpa cover → gambar brand statis, bukan URL Unsplash generik.
- *  5. Rute gambar: hanya artikel published, 404 untuk draft/objek hilang,
- *     redirect untuk URL eksternal, dan tidak menaikkan jumlah_dilihat.
+ *  4. Tanpa cover / sampul non-raster → gambar brand config('seo.default_image'),
+ *     bukan URL Unsplash generik dan bukan event-card-bg 1 MB.
+ *  5. Rute gambar: hanya artikel published. Draft/soft-deleted/slug asing/
+ *     ekstensi non-image/traversal → 404. Sampul kosong, objek hilang, atau
+ *     stream gagal pada artikel published → 302 ke gambar brand dengan
+ *     Cache-Control pendek. URL eksternal → redirect. Rute tidak menaikkan
+ *     jumlah_dilihat dan tidak menulis cookie sesi.
  *  6. JSON-LD di-encode dengan JSON_HEX_TAG sehingga konten artikel tidak bisa
  *     memecah tag <script>.
  *
@@ -186,8 +190,47 @@ class BeritaSeoMetaTest extends TestCase
         $head = $this->kepala($this->get('/berita/' . $berita->slug)->assertOk()->getContent());
         $ogImage = (string) $this->isiMeta($head, 'property', 'og:image');
 
-        $this->assertSame(asset('assets/image/event-card-bg.jpg'), $ogImage);
+        // Satu sumber fallback: config('seo.default_image') = og-default.jpg
+        // (1200x630, ~41 KB). event-card-bg.jpg (2500x1250, ~1 MB) tidak lagi
+        // dipakai sebagai og:image karena terlalu besar untuk share preview.
+        $this->assertSame(asset((string) config('seo.default_image')), $ogImage);
+        $this->assertStringContainsString('og-default.jpg', $ogImage);
+        $this->assertStringNotContainsString('event-card-bg', $ogImage);
         $this->assertStringNotContainsString('unsplash', Str::lower($ogImage));
+        $this->assertIsReadable(public_path((string) config('seo.default_image')), 'berkas brand harus ada');
+    }
+
+    /**
+     * D5.1/D5.5: filter ekstensi hanya berlaku untuk path disk privat.
+     * URL eksternal diteruskan apa adanya (termasuk tanpa ekstensi, seperti
+     * images.unsplash.com/photo-…?ixlib=…), sementara path disk ber-ekstensi
+     * non-raster jatuh ke null supaya meta memakai gambar brand.
+     */
+    public function test_gambar_seo_url_hanya_menyaring_ekstensi_path_disk(): void
+    {
+        $svg = $this->buatBerita(['gambar_utama' => 'berita/qa-seo-logo.svg']);
+        $pdf = $this->buatBerita(['gambar_utama' => 'berita/qa-seo-dokumen.pdf']);
+        $jpeg = $this->buatBerita(['gambar_utama' => 'berita/qa-seo-foto.WEBP']);
+        $luarTanpaEkstensi = $this->buatBerita([
+            'gambar_utama' => 'https://images.unsplash.com/photo-1517649763962-3c69d13a3345?ixlib=rb-4.0.3&w=1200',
+        ]);
+
+        $this->assertNull($svg->gambar_seo_url, 'sampul svg di disk harus jatuh ke gambar brand');
+        $this->assertNull($pdf->gambar_seo_url, 'sampul pdf di disk harus jatuh ke gambar brand');
+        $this->assertSame(route('berita.gambar', ['slug' => $jpeg->slug]), $jpeg->gambar_seo_url);
+
+        $this->assertSame(
+            'https://images.unsplash.com/photo-1517649763962-3c69d13a3345?ixlib=rb-4.0.3&w=1200',
+            $luarTanpaEkstensi->gambar_seo_url,
+            'URL eksternal tanpa ekstensi tidak boleh disaring'
+        );
+
+        // Dan benar-benar terpakai di halaman: og:image = sampul asli, bukan brand.
+        $head = $this->kepala($this->get('/berita/' . $luarTanpaEkstensi->slug)->assertOk()->getContent());
+        $this->assertSame('https://images.unsplash.com/photo-1517649763962-3c69d13a3345?ixlib=rb-4.0.3&w=1200', $this->isiMeta($head, 'property', 'og:image'));
+
+        $headSvg = $this->kepala($this->get('/berita/' . $svg->slug)->assertOk()->getContent());
+        $this->assertSame(asset((string) config('seo.default_image')), $this->isiMeta($headSvg, 'property', 'og:image'));
     }
 
     public function test_route_gambar_menyajikan_bytes_dari_disk_upload(): void
@@ -214,7 +257,11 @@ class BeritaSeoMetaTest extends TestCase
         );
     }
 
-    public function test_route_gambar_404_untuk_draft_dan_objek_hilang_serta_redirect_eksternal(): void
+    /**
+     * Cabang yang HARUS 404: tidak ada artikelnya sama sekali, bukan published,
+     * atau path yang tidak boleh disajikan rute ini.
+     */
+    public function test_route_gambar_tetap_404_untuk_draft_softdeleted_slug_asing_dan_bukan_gambar(): void
     {
         $draft = $this->buatBerita([
             'slug' => 'qa-seo-draft',
@@ -224,15 +271,124 @@ class BeritaSeoMetaTest extends TestCase
         $this->get('/berita/' . $draft->slug . '/gambar')->assertNotFound();
         $this->get('/berita/' . $draft->slug)->assertNotFound();
 
-        $hilang = $this->buatBerita(['slug' => 'qa-seo-hilang', 'gambar_utama' => 'berita/qa-tidak-ada.jpg']);
-        $this->get('/berita/' . $hilang->slug . '/gambar')->assertNotFound();
+        $arsip = $this->buatBerita([
+            'slug' => 'qa-seo-arsip',
+            'status_publikasi' => 'archived',
+            'gambar_utama' => 'berita/qa-seo-arsip.jpg',
+        ]);
+        $this->get('/berita/' . $arsip->slug . '/gambar')->assertNotFound();
 
+        $hapus = $this->buatBerita([
+            'slug' => 'qa-seo-hapus',
+            'gambar_utama' => 'berita/qa-seo-hapus.jpg',
+        ]);
+        DB::table('media_berita')->where('slug', 'qa-seo-hapus')->update(['dihapus_pada' => now()]);
+        $this->get('/berita/' . $hapus->slug . '/gambar')->assertNotFound();
+
+        $this->get('/berita/slug-yang-tidak-ada-qa/gambar')->assertNotFound();
+
+        // Ekstensi non-gambar: rute tidak boleh jadi proxy dokumen/PDF bucket.
+        $dokumen = $this->buatBerita([
+            'slug' => 'qa-seo-pdf',
+            'gambar_utama' => 'berita/qa-seo-dokumen.pdf',
+        ]);
+        Storage::disk('minio')->put('berita/qa-seo-dokumen.pdf', '%PDF-1.4 qa');
+        $this->get('/berita/' . $dokumen->slug . '/gambar')->assertNotFound();
+
+        // Path traversal tetap ditolak meski ekstensinya gambar.
+        $jelajah = $this->buatBerita([
+            'slug' => 'qa-seo-traversal',
+            'gambar_utama' => 'berita/../../config/app.php',
+        ]);
+        $this->get('/berita/' . $jelajah->slug . '/gambar')->assertNotFound();
+    }
+
+    /**
+     * Cabang yang HARUS jatuh ke gambar brand (D5.2): artikel published tanpa
+     * sampul, objek hilang di bucket, atau stream gagal dibaca. Bukan 404 dan
+     * bukan 500 — controller ini invokable, jadi method gambarBawaan() yang
+     * tidak ada akan meledak sebagai Error: Call to undefined method.
+     */
+    public function test_route_gambar_fallback_brand_untuk_sampul_kosong_objek_hilang_dan_stream_gagal(): void
+    {
+        $brandUrl = asset((string) config('seo.default_image'));
+
+        $tanpaSampul = $this->buatBerita(['slug' => 'qa-seo-fallback-kosong', 'gambar_utama' => '']);
+        $responsKosong = $this->get('/berita/' . $tanpaSampul->slug . '/gambar');
+        $responsKosong->assertRedirect($brandUrl);
+        $this->assertStringContainsString(
+            'max-age=300',
+            (string) $responsKosong->headers->get('Cache-Control'),
+            'fallback tidak boleh di-cache 24 jam: URL harus cepat beralih ke sampul asli'
+        );
+
+        $hilang = $this->buatBerita(['slug' => 'qa-seo-fallback-hilang', 'gambar_utama' => 'berita/qa-tidak-ada.jpg']);
+        $this->get('/berita/' . $hilang->slug . '/gambar')->assertRedirect($brandUrl);
+
+        // Objek "ada" tetapi readStream() gagal → cabang ketiga. Dibuktikan
+        // lewat disk kustom yang hanya meng-overrida dua metode itu.
+        $rusak = $this->buatBerita(['slug' => 'qa-seo-fallback-stream', 'gambar_utama' => 'berita/qa-rusak.jpg']);
+
+        $this->app['filesystem']->extend('qa-rusak', function () {
+            return new class extends \Illuminate\Filesystem\FilesystemAdapter {
+                public function __construct()
+                {
+                    // sengaja tidak memanggil parent: hanya exists/readStream yang dipakai controller
+                }
+
+                public function exists($path)
+                {
+                    return true;
+                }
+
+                public function readStream($path)
+                {
+                    return false;
+                }
+            };
+        });
+        config([
+            'filesystems.disks.qa-rusak' => ['driver' => 'qa-rusak'],
+            'filesystems.upload' => 'qa-rusak',
+        ]);
+
+        $this->get('/berita/' . $rusak->slug . '/gambar')->assertRedirect($brandUrl);
+    }
+
+    public function test_route_gambar_redirect_url_eksternal(): void
+    {
         $eksternal = $this->buatBerita([
             'slug' => 'qa-seo-eksternal',
             'gambar_utama' => 'https://cdn.contoh.test/berita/eksternal.jpg',
         ]);
         $this->get('/berita/' . $eksternal->slug . '/gambar')
             ->assertRedirect('https://cdn.contoh.test/berita/eksternal.jpg');
+    }
+
+    /**
+     * D5.4: respons gambar publik ber-Cache-Control `public` tidak boleh
+     * membawa cookie sesi/CSRF (laravel_session, XSRF-TOKEN).
+     */
+    public function test_route_gambar_tidak_menulis_cookie_sesi(): void
+    {
+        Storage::disk('minio')->put('berita/qa-seo-nocookie.jpg', 'bytes-jpeg-qa');
+        $berita = $this->buatBerita([
+            'slug' => 'qa-seo-nocookie',
+            'gambar_utama' => 'berita/qa-seo-nocookie.jpg',
+        ]);
+
+        $respons = $this->get('/berita/' . $berita->slug . '/gambar')->assertOk();
+        $respons->assertHeader('Content-Type', 'image/jpeg');
+
+        $cookie = $respons->headers->get('Set-Cookie', '');
+        $this->assertStringNotContainsString('laravel_session', (string) $cookie);
+        $this->assertStringNotContainsString('XSRF-TOKEN', (string) $cookie);
+        $this->assertSame([], $respons->headers->getCookies(), 'rute gambar tidak boleh menambah cookie');
+
+        // Fallback brand juga tanpa cookie.
+        $tanpaSampul = $this->buatBerita(['slug' => 'qa-seo-nocookie-brand', 'gambar_utama' => '']);
+        $fallback = $this->get('/berita/' . $tanpaSampul->slug . '/gambar')->assertRedirect();
+        $this->assertSame([], $fallback->headers->getCookies());
     }
 
     public function test_konten_artikel_tidak_bisa_memecah_tag_json_ld(): void
