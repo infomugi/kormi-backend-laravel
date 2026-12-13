@@ -777,8 +777,8 @@
                     </div>
 
                     <!-- Content -->
-                    <div class="prose prose-slate max-w-none text-xs sm:text-sm leading-relaxed text-slate-800 whitespace-pre-line">
-                        {{ $pratinjauBerita->isi_konten }}
+                    <div class="naskah-berita max-w-none text-xs sm:text-sm leading-relaxed text-slate-800">
+                        {!! $pratinjauBerita->isi_konten_html !!}
                     </div>
                 </div>
 

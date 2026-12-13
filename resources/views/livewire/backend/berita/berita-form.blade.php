@@ -500,9 +500,10 @@
                             <div 
                                 id="visualEditorContainer"
                                 contenteditable="true"
-                                @input="syncFromVisual()"
+                                wire:ignore
+                                @input="syncFromVisual(false)"
                                 @blur="syncFromVisual()"
-                                class="w-full flex-1 prose prose-slate max-w-none text-sm sm:text-base leading-relaxed focus:outline-none min-h-[350px] font-normal"
+                                class="w-full flex-1 naskah-berita max-w-none text-sm sm:text-base leading-relaxed focus:outline-none min-h-[350px] font-normal"
                                 :class="[
                                     fontSize,
                                     isFullscreen ? 'prose-invert text-slate-100' : 'text-slate-800'
@@ -618,9 +619,12 @@
                             </div>
 
                             <!-- Rendered HTML Live Article Content -->
-                            <div class="prose prose-slate max-w-none text-xs sm:text-sm leading-relaxed font-normal" :class="isFullscreen ? 'prose-invert text-slate-200' : 'text-slate-800'">
+                            <div class="naskah-berita max-w-none text-xs sm:text-sm leading-relaxed font-normal" :class="isFullscreen ? 'prose-invert text-slate-200' : 'text-slate-800'">
                                 @if(!empty(trim($isi_konten)))
-                                    {!! $isi_konten !!}
+                                    {{-- Sama seperti halaman publik: baris kosong menjadi
+                                         paragraf, newline tunggal menjadi <br>. Tanpa ini
+                                         pratinjau admin runtuh jadi satu blok teks padat. --}}
+                                    {!! \App\Support\KontenBerita::keHtml($isi_konten) !!}
                                 @else
                                     <p class="text-slate-400 italic">Naskah isi konten berita yang Anda tulis akan muncul secara live di sini...</p>
                                 @endif

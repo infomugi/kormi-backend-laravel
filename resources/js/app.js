@@ -4,7 +4,7 @@ import { createIcons, icons } from 'lucide';
 import flatpickr from 'flatpickr';
 import { Indonesian } from 'flatpickr/dist/l10n/id.js';
 import { compressImageClientSide } from './image-compressor';
-import { markdownToHtml, htmlToMarkdown } from './markdown-converter';
+import { markdownToHtml, htmlToMarkdown, teksKeParagraf } from './markdown-converter';
 import { daftarkanAbsensiKamera } from './absensi-kamera';
 
 window.flatpickr = flatpickr;
@@ -139,6 +139,77 @@ function pasangKompresiUnggahGambar() {
 
 pasangKompresiUnggahGambar();
 
+/**
+ * Elemen blok selain <div>. Sebuah <div> yang tidak memuatnya dianggap pemisah
+ * baris buatan contenteditable, bukan struktur yang memang dibuat penulis.
+ */
+const POLA_BLOK_BERSARANG = 'p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre,table,figure,hr,img,iframe,section,article,aside,main';
+
+function lepasKarakterTeksPenuh(teks) {
+    return String(teks)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+/**
+ * Ratakan keluaran contenteditable menjadi paragraf <p> standar berita.
+ *
+ * Enter pada kanvas WYSIWYG menghasilkan <div>baris</div> (Chrome/Safari) atau
+ * <br> (Firefox). Keduanya tidak diberi jarak oleh CSS artikel, jadi naskah
+ * yang diketik di mode Visual tampil sebagai satu blok padat di halaman publik.
+ * Unsur BERATTRIBUT (callout, figure, tabel dari toolbar) dan blok lain disalin
+ * utuh — hanya pemisah baris buatan editor yang diratakan.
+ */
+function ratakanParagrafNaskah(akar) {
+    const blok = [];
+    let tekun = '';
+
+    const tutup = () => {
+        const isi = tekun.replace(/^(?:\s|<br\s*\/?>)+/i, '').replace(/(?:\s|<br\s*\/?>)+$/i, '').trim();
+        if (isi !== '') {
+            blok.push(`<p>${isi}</p>`);
+        }
+        tekun = '';
+    };
+
+    const berjalan = (induk) => {
+        Array.from(induk.childNodes).forEach((simpul) => {
+            if (simpul.nodeType === Node.TEXT_NODE) {
+                tekun += lepasKarakterTeksPenuh(simpul.textContent);
+                return;
+            }
+            if (simpul.nodeType !== Node.ELEMENT_NODE) return;
+
+            const tag = simpul.tagName.toLowerCase();
+
+            if (tag === 'br') {
+                tutup();
+                return;
+            }
+
+            const pemisahBuatanEditor = tag === 'div'
+                && simpul.attributes.length === 0
+                && !simpul.querySelector(POLA_BLOK_BERSARANG);
+
+            if (pemisahBuatanEditor) {
+                tutup();
+                berjalan(simpul);
+                tutup();
+                return;
+            }
+
+            tutup();
+            blok.push(simpul.outerHTML);
+        });
+    };
+
+    berjalan(akar);
+    tutup();
+
+    return blok.join('\n\n');
+}
+
 window.kormiEditor = function(initialContent = '') {
     return {
         isFullscreen: false,
@@ -153,6 +224,14 @@ window.kormiEditor = function(initialContent = '') {
         content: initialContent,
 
         init() {
+            // Enter di kanvas visual harus membuka paragraf, bukan baris tanpa
+            // jarak. Didukung Chrome/Safari; Firefox tetap diratakan saat sync.
+            try {
+                document.execCommand('defaultParagraphSeparator', false, 'p');
+            } catch (e) {
+                // Browser tanpa execCommand: ratakanParagrafNaskah yang bekerja.
+            }
+
             // Inisialisasi konten dari textarea jika ada
             const textareaEl = document.getElementById('textareaNaskahBerita');
             if (textareaEl && textareaEl.value) {
@@ -160,16 +239,32 @@ window.kormiEditor = function(initialContent = '') {
             }
         },
 
-        syncFromVisual() {
+        /**
+         * Livewire hanya boleh disentuh saat jeda (blur atau aksi toolbar).
+         * Mengirim naskah tiap ketikan membuat komponen me-render ulang div yang
+         * di sisi server berisi kosong, dan morphdom menghapus isi kanvas.
+         */
+        syncFromVisual(kirim = true) {
             const visualEl = document.getElementById('visualEditorContainer');
             const textareaEl = document.getElementById('textareaNaskahBerita');
-            if (visualEl) {
-                this.content = visualEl.innerHTML;
+            if (!visualEl) return;
+
+            this.content = ratakanParagrafNaskah(visualEl);
+            if (textareaEl) {
+                textareaEl.value = this.content;
+            }
+
+            if (kirim) {
                 if (textareaEl) {
-                    textareaEl.value = this.content;
                     textareaEl.dispatchEvent(new Event('input', { bubbles: true }));
                 }
+                return;
             }
+
+            // Tanpa round-trip: properti server tetap ikut supaya simpan() tidak
+            // kehilangan ketikan terakhir, tapi halaman tidak dirender ulang di
+            // tengah mengetik.
+            this.$wire.set('isi_konten', this.content, false);
         },
 
         syncToVisual() {
@@ -190,7 +285,9 @@ window.kormiEditor = function(initialContent = '') {
             }
 
             if (visualEl) {
-                visualEl.innerHTML = currentVal || '<p><br></p>';
+                // Sekadar tampilan: textarea tetap berisi naskah mentah, jadi
+                // kolom database dan respons API tidak berubah karena melihat.
+                visualEl.innerHTML = teksKeParagraf(currentVal) || '<p><br></p>';
             }
         },
 

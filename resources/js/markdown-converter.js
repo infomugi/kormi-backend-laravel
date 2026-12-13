@@ -113,6 +113,35 @@ export function markdownToHtml(md) {
 /**
  * Konversi HTML ke Markdown bersih
  */
+/**
+ * Cerminan App\Support\KontenBerita::keHtml() di sisi PHP.
+ *
+ * Naskah berita boleh disimpan sebagai plain text dengan baris kosong sebagai
+ * pemisah paragraf. Disuntikkan begitu saja ke elemen contenteditable, newline
+ * runtuh karena whitespace collapsing (Tailwind Preflight juga mereset margin
+ * <p>), sehingga Enter di editor tampak tidak terjadi apa-apa. Fungsi ini
+ * memetakannya ke <p> sebelum ditampilkan.
+ *
+ * Konten yang sudah punya tag blok dikembalikan apa adanya: strukturnya final,
+ * dan menduplikatnya ke dalam <p> justru merusak markup editor.
+ */
+const POLA_TAG_BLOK = /<\/?(?:p|div|h[1-6]|ul|ol|li|blockquote|pre|table|thead|tbody|tfoot|tr|td|th|figure|figcaption|section|article|aside|main|form|iframe|video|audio|canvas|dl|dd|dt|hr)(?:\s|\/|>)/i;
+
+export function teksKeParagraf(teks) {
+    const src = teks == null ? '' : String(teks);
+
+    if (src === '' || POLA_TAG_BLOK.test(src) || src.trim() === '') {
+        return src;
+    }
+
+    return src
+        .replace(/\r\n|\r/g, '\n')
+        .split(/\n\s*\n/)
+        .filter(blok => blok.trim() !== '')
+        .map(blok => `<p>${blok.replace(/\n/g, '<br>')}</p>`)
+        .join('\n\n');
+}
+
 export function htmlToMarkdown(html) {
     if (!html) return '';
 
