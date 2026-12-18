@@ -25,6 +25,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * Level ekspor mengikuti apa yang sedang dibuka pengguna:
  *   kecamatan -> rekap seluruh kecamatan (memakai kata cari + urutan yang aktif)
  *   desa      -> rekap seluruh desa, atau desa milik satu kecamatan bila `kecamatan` dikirim
+ *   duta      -> rekap duta per orang (nama + bank + nomor rekening), saringan status lewat
+ *                `status_duta`
  *   isian     -> daftar isian survei satu pasangan (kecamatan, desa)
  *
  * Semua pemeriksaan parameter dan keberadaan wilayah tetap dilakukan SEBELUM berkas dibuat:
@@ -34,7 +36,9 @@ class ExportWilayahApmoController extends Controller
 {
     public const TIPE_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-    private const LEVEL = ['kecamatan', 'desa', 'isian'];
+    private const LEVEL = ['kecamatan', 'desa', 'duta', 'isian'];
+
+    private const STATUS_DUTA = ['semua', 'tanpa', 'ganda'];
 
     public function __invoke(Request $request, RekapSurveiApmoWilayah $rekap): BinaryFileResponse
     {
@@ -45,9 +49,9 @@ class ExportWilayahApmoController extends Controller
         $cari = $param['cari'];
         $kecamatan = $param['kecamatan'] ?: null;
 
-        // Rekap hanya dibutuhkan dua level pertama. Jumlah barisnya mengikuti data master
+        // Rekap hanya dibutuhkan tiga level pertama. Jumlah barisnya mengikuti data master
         // wilayah (31 kecamatan, 280 desa/kelurahan) sehingga boleh dimuat sekaligus.
-        $data = in_array($level, ['kecamatan', 'desa'], true) ? $rekap->rekap() : null;
+        $data = in_array($level, ['kecamatan', 'desa', 'duta'], true) ? $rekap->rekap() : null;
 
         $wilayah = null;
 
@@ -70,13 +74,15 @@ class ExportWilayahApmoController extends Controller
         }
 
         $namaBerkas = $this->namaBerkas($level, $cari, $wilayah);
-        $ekspor = $this->siapkanEkspor($level, $rekap, $data, $cari, $urut, $arah, $kecamatan, $wilayah);
+        $ekspor = $this->siapkanEkspor(
+            $level, $rekap, $data, $cari, $urut, $arah, $kecamatan, $wilayah, $param['status_duta']
+        );
 
         // deleteFileAfterSend(true) sudah dipasang oleh Excel::download(): berkas sementara di
         // storage/framework/cache/laravel-excel dihapus setelah dikirim ke browser.
         //
-        // no-store: lembar isian memuat nama, usia, tinggi/berat responden — data pribadi yang
-        // tidak boleh tersimpan di cache bersama/proxy.
+        // no-store: lembar isian memuat nama, usia, tinggi/berat responden dan lembar duta memuat
+        // bank + nomor rekening — data pribadi yang tidak boleh tersimpan di cache bersama/proxy.
         //
         // setPrivate() dipanggil sesudahnya: response()->download() membuat BinaryFileResponse
         // dengan argumen $public = true, yang menambahkan direktif "public" dan membuang
@@ -106,6 +112,7 @@ class ExportWilayahApmoController extends Controller
         string $arah,
         ?string $kecamatanId,
         ?array $wilayah,
+        string $statusDuta,
     ): EksporIsianWilayah|EksporRekapWilayah {
         if ($level === 'isian') {
             // Tanpa pluck semua id lebih dulu: FromQuery membaca per angkatan 200 baris.
@@ -125,6 +132,18 @@ class ExportWilayahApmoController extends Controller
                 array_map([KolomLaporanApmo::class, 'desa'], $barisDesa),
                 KolomLaporanApmo::kolomDesa(),
                 $kecamatanId ? 'Desa ' . $wilayah['kecamatan'] : 'Desa Kelurahan',
+            );
+        }
+
+        if ($level === 'duta') {
+            // Baris digambar per duta, sama persis dengan tabel di layar: sumber saringan,
+            // pengurutan, dan petanya dipakai bersama lewat service yang sama.
+            $desaDuta = $rekap->desaRekapDuta($data['desa'] ?? [], $statusDuta, $cari, $urut, $arah);
+
+            return new EksporRekapWilayah(
+                KolomLaporanApmo::barisDuta($desaDuta, $rekap->petaDutaRinci()),
+                KolomLaporanApmo::kolomDuta(),
+                'Rekap Duta',
             );
         }
 
@@ -148,7 +167,7 @@ class ExportWilayahApmoController extends Controller
      * Bentuk id wilayah tidak divalidasi sebagai uuid: id asing cukup dianggap tidak ada dan
      * ditangani pasanganWilayah()/kecamatanDipilih() menjadi 404 di pemanggil.
      *
-     * @return array{level: string, urut: string, arah: string, cari: string, kecamatan: string, desa: string}
+     * @return array{level: string, urut: string, arah: string, cari: string, kecamatan: string, desa: string, status_duta: string}
      */
     private function validasi(Request $request): array
     {
@@ -176,6 +195,11 @@ class ExportWilayahApmoController extends Controller
             $this->tolak('Kecamatan dan desa/kelurahan wajib dipilih untuk mengekspor daftar isian survei.');
         }
 
+        // Hanya bermakna untuk level duta; nilai asing ditolak, bukan diam-diam dianggap "semua",
+        // supaya isi berkas tidak berubah tanpa diketahui pembuat tautannya.
+        $statusDuta = $this->teks($request, 'status_duta', 'semua') ?: 'semua';
+        $this->salahSatu($statusDuta, self::STATUS_DUTA, 'Saringan status duta tersebut tidak dikenal.');
+
         return [
             'level' => $level,
             'urut' => $urut,
@@ -183,6 +207,7 @@ class ExportWilayahApmoController extends Controller
             'cari' => $cari,
             'kecamatan' => $kecamatan,
             'desa' => $desa,
+            'status_duta' => $statusDuta,
         ];
     }
 

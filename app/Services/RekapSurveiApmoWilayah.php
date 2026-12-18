@@ -35,6 +35,14 @@ class RekapSurveiApmoWilayah
     private ?array $rekapTersimpan = null;
 
     /**
+     * Simpanan petaDutaRinci(): dipanggil tiap render tab Rekap Duta, dan dua kali pada
+     * permintaan yang juga menyiapkan tautan ekspor.
+     *
+     * @var Collection<string, list<array{nama: string, bank: string, rekening: string}>>|null
+     */
+    private ?Collection $petaDutaRinciTersimpan = null;
+
+    /**
      * Rekap isian Survei APMO per kecamatan dan desa/kelurahan.
      *
      * @return array{kecamatan: array, desa: array, ringkasan: array}
@@ -138,6 +146,55 @@ class RekapSurveiApmoWilayah
     }
 
     /**
+     * Baris desa yang layak masuk tab "Rekap Duta".
+     *
+     * Saringan status memakai jumlah duta, bukan keberadaan kolom relasi, karena duta yang belum
+     * disetujui atau tidak aktif memang tidak dihitung sebagai duta desa. Urutan "total" pada tab
+     * ini berarti jumlah duta, bukan jumlah isian survei.
+     *
+     * Dipakai layar dan berkas ekspor bergantian supaya keduanya tidak bisa menyaring berbeda.
+     *
+     * @param  list<array<string, mixed>>  $desa
+     * @param  string  $status  semua | tanpa | ganda
+     * @return list<array<string, mixed>>
+     */
+    public function desaRekapDuta(array $desa, string $status, string $cari, string $urut, string $arah): array
+    {
+        $koleksi = collect($desa);
+
+        $koleksi = match ($status) {
+            'tanpa' => $koleksi->where('jumlah_duta', '=', 0),
+            'ganda' => $koleksi->where('jumlah_duta', '>', 1),
+            default => $koleksi,
+        };
+
+        return $this->saringDanUrutDuta($koleksi->all(), $cari, $urut, $arah);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $baris
+     * @return list<array<string, mixed>>
+     */
+    private function saringDanUrutDuta(array $baris, string $cari, string $urut, string $arah): array
+    {
+        $koleksi = collect($baris);
+
+        if (trim($cari) !== '') {
+            $kata = Str::lower(trim($cari));
+            $koleksi = $koleksi->filter(fn ($item) => Str::contains(Str::lower($item['nama']), $kata)
+                || ($item['wilayah'] && Str::contains(Str::lower($item['wilayah']), $kata)));
+        }
+
+        $kolomUtama = $urut === 'total' ? 'jumlah_duta' : 'nama';
+        $arah = $arah === 'desc' ? 'desc' : 'asc';
+
+        return $koleksi
+            ->sortBy([[$kolomUtama, $arah], ['nama', 'asc'], ['wilayah', 'asc']])
+            ->values()
+            ->all();
+    }
+
+    /**
      * Pembanding tunggal untuk semua daftar rekap: total > 0 dan nama menjadi kunci yang sama,
      * sehingga urutan di layar, di blok anak, dan di berkas Excel tidak bisa berbeda.
      *
@@ -179,30 +236,81 @@ class RekapSurveiApmoWilayah
     }
 
     /**
-     * Peta id desa => daftar nama Duta Olahraga yang tampil di direktori publik.
+     * Kueri dasar duta yang dihitung sebagai duta aktif sebuah desa.
      *
      * Aturan tampilnya sama dengan Tentang\DutaOlahragaIndex: hanya yang disetujui dan masih
-     * aktif. Hanya dua kolom yang dipilih karena tabel duta menyimpan data pribadi (telepon,
-     * email, alamat, rekening, tanggal lahir) yang tidak boleh ikut ke rekap layar maupun
-     * ekspor. Satu query untuk seluruh desa — bukan N+1 per baris dan bukan relasi
-     * Kecamatan::dutaOlahraga(), karena kecamatan_id pada duta bisa berbeda dari desanya.
+     * aktif. Dipakai bersama oleh peta nama dan peta rekening supaya "siapa dihitung sebagai
+     * duta" tidak pernah bisa berselisih antara jumlah di kartu KPI dan baris yang dirender.
+     * Bukan relasi Kecamatan::dutaOlahraga(), karena kecamatan_id pada duta bisa berbeda dari
+     * desanya.
+     *
+     * @param  list<string>  $kolom
+     */
+    private function kueriDuta(array $kolom): Builder
+    {
+        return DutaOlahraga::query()
+            ->select($kolom)
+            ->whereNotNull('desa_kelurahan_id')
+            ->where('status_aktif', true)
+            ->where('status_pendaftaran', DutaOlahraga::STATUS_DISETUJUI)
+            ->orderBy('nama_lengkap');
+    }
+
+    /**
+     * Peta id desa => daftar nama Duta Olahraga yang tampil di direktori publik.
+     *
+     * Hanya nama yang dipilih di sini: data pribadi duta (telepon, email, alamat, tanggal
+     * lahir) tidak pernah ikut ke rekap level wilayah maupun ekspor desa/kelurahan. Rekening
+     * dibaca terpisah lewat petaDutaRinci() dan hanya dipakai tab Rekap Duta.
      *
      * @return Collection<string, list<string>> kunci: desa_kelurahan_id
      */
     private function petaDuta(): Collection
     {
-        return DutaOlahraga::query()
-            ->select(['desa_kelurahan_id', 'nama_lengkap'])
-            ->whereNotNull('desa_kelurahan_id')
-            ->where('status_aktif', true)
-            ->where('status_pendaftaran', DutaOlahraga::STATUS_DISETUJUI)
-            ->orderBy('nama_lengkap')
+        return $this->kueriDuta(['desa_kelurahan_id', 'nama_lengkap'])
             ->get()
             ->groupBy('desa_kelurahan_id')
             ->map(fn (Collection $duta) => $duta->pluck('nama_lengkap')
                 ->map(fn ($nama) => trim((string) $nama))
                 ->filter(fn (string $nama) => $nama !== '')
                 ->sortBy(fn (string $nama) => Str::lower($nama))
+                ->values()
+                ->all());
+    }
+
+    /**
+     * Peta id desa => rincian satu baris per duta untuk tab Rekap Duta.
+     *
+     * Nama, bank, dan nomor rekening diambil dalam satu kueri dan diurut dengan aturan yang
+     * sama persis dengan petaDuta(), sehingga count(rincian) sebuah desa selalu sama dengan
+     * jumlah_duta pada baris desanya. Nomor rekening sengaja tetap string: sebagian bank
+     * memakai nomor berawal nol yang hilang kalau diubah jadi angka.
+     *
+     * Kueri ini hanya dijalankan tab Rekap Duta; tab kecamatan/desa tidak pernah menyentuh
+     * kolom rekening.
+     *
+     * @return Collection<string, list<array{nama: string, bank: string, rekening: string}>>
+     */
+    public function petaDutaRinci(): Collection
+    {
+        if ($this->petaDutaRinciTersimpan !== null) {
+            return $this->petaDutaRinciTersimpan;
+        }
+
+        return $this->petaDutaRinciTersimpan = $this
+            ->kueriDuta(['desa_kelurahan_id', 'nama_lengkap', 'nama_bank', 'nomor_rekening'])
+            ->get()
+            // Nama kosong membuat baris tanpa identitas; sama seperti petaDuta(), dutanya tidak
+            // dihitung sehingga kedua peta tetap sepakat tentang jumlah duta sebuah desa.
+            ->filter(fn (DutaOlahraga $duta) => trim((string) $duta->nama_lengkap) !== '')
+            ->sortBy(fn (DutaOlahraga $duta) => Str::lower(trim((string) $duta->nama_lengkap)))
+            ->groupBy('desa_kelurahan_id')
+            ->map(fn (Collection $duta) => $duta
+                ->map(fn (DutaOlahraga $model) => [
+                    'nama' => trim((string) $model->nama_lengkap),
+                    'bank' => trim((string) $model->nama_bank),
+                    'rekening' => trim((string) $model->nomor_rekening),
+                ])
                 ->values()
                 ->all());
     }

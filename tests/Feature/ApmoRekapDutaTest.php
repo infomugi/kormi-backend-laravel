@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Backend\Apmo\ExportWilayahApmoController;
 use App\Livewire\Backend\Kormi\Apmo\ApmoSurveiWilayah;
 use App\Models\Core\Pengguna;
 use App\Models\Core\Peran;
@@ -18,12 +19,13 @@ use Tests\TestCase;
  *
  * Yang dikunci di sini: aturan hitung duta (WAJIB disetujui DAN aktif, kedua kakinya), angka
  * KPI yang tidak boleh berselisih dengan baris tabel, saringan "tanpa duta"/"duta ganda",
- * pencarian nama desa maupun kecamatan, validasi query string saat mount, rendering >2 duta,
- * serta dua pagar keamanan: tab duta tidak dapat diekspor dan PII duta tidak pernah ke DOM.
+ * pencarian nama desa maupun kecamatan, validasi query string saat mount, satu baris per duta
+ * lengkap dengan bank + nomor rekeningnya, tab duta dapat diekspor, serta pagar PII: rekening
+ * hanya boleh muncul di tab duta, data pribadi duta lainnya tidak pernah ke DOM.
  *
  * Assertion sengaja tidak memakai assertSee global untuk label seperti "Tanpa duta"/"1 duta":
  * data demo DB dev sudah memuat label itu, sehingga assertSee global tidak membuktikan fixture
- * uji. Baris tabel diperiksa satu per satu lewat barisTabel().
+ * uji. Baris tabel diperiksa satu per satu lewat barisTabel()/barisBarisTabel().
  */
 class ApmoRekapDutaTest extends TestCase
 {
@@ -116,6 +118,22 @@ class ApmoRekapDutaTest extends TestCase
      */
     private function barisTabel(string $html, string $penanda): string
     {
+        $baris = $this->barisBarisTabel($html, $penanda);
+        $this->assertNotEmpty($baris, 'Baris tabel dengan penanda "'.$penanda.'" tidak ditemukan di HTML.');
+
+        return $baris[0];
+    }
+
+    /**
+     * Semua <tr> yang memuat penanda. Satu desa dengan N duta menghasilkan N baris, jadi
+     * pembanding jumlah baris butuh seluruhnya, bukan hanya yang pertama.
+     *
+     * @return list<string>
+     */
+    private function barisBarisTabel(string $html, string $penanda): array
+    {
+        $hasil = [];
+
         foreach (preg_split('/<tr\b/', $html) as $potongan) {
             if (! str_contains($potongan, $penanda)) {
                 continue;
@@ -124,11 +142,11 @@ class ApmoRekapDutaTest extends TestCase
             $akhir = strpos($potongan, '</tr>');
 
             if ($akhir !== false) {
-                return substr($potongan, 0, $akhir);
+                $hasil[] = substr($potongan, 0, $akhir);
             }
         }
 
-        $this->fail('Baris tabel dengan penanda "'.$penanda.'" tidak ditemukan di HTML.');
+        return $hasil;
     }
 
     /** Nilai <h3> milik kartu ringkasan dengan judul tertentu. */
@@ -175,22 +193,31 @@ class ApmoRekapDutaTest extends TestCase
         }
 
         // Badge diperiksa pada baris milik desa fixture, bukan pada seluruh halaman.
-        $barisTanpa = $this->barisTabel($html, $this->desaTanpaDuta->nama_desa_kelurahan);
-        $this->assertStringContainsString('Tanpa duta', $barisTanpa);
-        $this->assertStringNotContainsString('1 duta', $barisTanpa);
-        $this->assertStringNotContainsString('Duta ganda', $barisTanpa);
+        $barisTanpa = $this->barisBarisTabel($html, $this->desaTanpaDuta->nama_desa_kelurahan);
+        $this->assertCount(1, $barisTanpa, 'Desa tanpa duta harus tetap dapat satu baris kosong.');
+        $this->assertStringContainsString('Tanpa duta', $barisTanpa[0]);
+        $this->assertStringNotContainsString('1 duta', $barisTanpa[0]);
+        $this->assertStringNotContainsString('Duta ganda', $barisTanpa[0]);
 
-        $barisSatu = $this->barisTabel($html, $this->desaSatuDuta->nama_desa_kelurahan);
-        $this->assertStringContainsString('1 duta', $barisSatu);
-        $this->assertStringContainsString('Duta Tunggal Uji', $barisSatu);
-        $this->assertStringNotContainsString('Tanpa duta', $barisSatu);
-        $this->assertStringNotContainsString('Duta ganda', $barisSatu);
+        $barisSatu = $this->barisBarisTabel($html, $this->desaSatuDuta->nama_desa_kelurahan);
+        $this->assertCount(1, $barisSatu, 'Desa dengan satu duta harus menghasilkan satu baris.');
+        $this->assertStringContainsString('1 duta', $barisSatu[0]);
+        $this->assertStringContainsString('Duta Tunggal Uji', $barisSatu[0]);
+        $this->assertStringNotContainsString('Tanpa duta', $barisSatu[0]);
+        $this->assertStringNotContainsString('Duta ganda', $barisSatu[0]);
 
-        $barisGanda = $this->barisTabel($html, $this->desaDutaGanda->nama_desa_kelurahan);
-        $this->assertStringContainsString('Duta ganda (2)', $barisGanda);
-        $this->assertStringContainsString('Duta Ganda Satu Uji', $barisGanda);
-        $this->assertStringContainsString('Duta Ganda Dua Uji', $barisGanda);
-        $this->assertStringNotContainsString('1 duta', $barisGanda);
+        // Dua duta pada satu desa -> dua baris, tiap baris tetap membawa badge jumlah desanya.
+        $barisGanda = $this->barisBarisTabel($html, $this->desaDutaGanda->nama_desa_kelurahan);
+        $this->assertCount(2, $barisGanda, 'Desa dengan dua duta harus menghasilkan dua baris.');
+
+        foreach ($barisGanda as $satuBaris) {
+            $this->assertStringContainsString('Duta ganda (2)', $satuBaris);
+            $this->assertStringNotContainsString('1 duta', $satuBaris);
+        }
+
+        $namaGanda = implode('', $barisGanda);
+        $this->assertStringContainsString('Duta Ganda Satu Uji', $namaGanda);
+        $this->assertStringContainsString('Duta Ganda Dua Uji', $namaGanda);
 
         // Nama duta yang belum disetujui/nonaktif tidak pernah tampil.
         $komponen->assertDontSee('Duta Menunggu Uji')->assertDontSee('Duta Nonaktif Uji');
@@ -458,45 +485,75 @@ class ApmoRekapDutaTest extends TestCase
         Livewire::withQueryParams([]);
     }
 
-    /** T6: lebih dari dua duta menampilkan badge jumlah dan sisa nama pada tooltip. */
-    public function test_desa_dengan_tiga_duta_menampilkan_badge_ganda_dan_sisa_nama(): void
+    /** T6: tiga duta pada satu desa menjadi tiga baris, masing-masing membawa rekeningnya. */
+    public function test_desa_dengan_tiga_duta_mendapat_tiga_baris_dengan_rekening_masings(): void
     {
         $this->actingAs($this->superAdmin);
 
-        $this->buatDuta($this->desaDutaGanda, 'Alpha Tiga Uji');
-        $this->buatDuta($this->desaDutaGanda, 'Beta Tiga Uji');
+        $this->buatDuta($this->desaDutaGanda, 'Alpha Tiga Uji', DutaOlahraga::STATUS_DISETUJUI, true, [
+            'nama_bank' => 'Bank BJB',
+            'nomor_rekening' => '0987654321',
+        ]);
+        $this->buatDuta($this->desaDutaGanda, 'Beta Tiga Uji', DutaOlahraga::STATUS_DISETUJUI, true, [
+            'nama_bank' => 'BCA',
+            'nomor_rekening' => '1234567890',
+        ]);
         $this->buatDuta($this->desaDutaGanda, 'Gamma "Kutip" Tiga Uji');
 
         $komponen = Livewire::test(ApmoSurveiWilayah::class)->call('pilihTab', 'duta');
 
-        $baris = $this->barisTabel($komponen->html(), $this->desaDutaGanda->nama_desa_kelurahan);
+        $baris = $this->barisBarisTabel($komponen->html(), $this->desaDutaGanda->nama_desa_kelurahan);
+        $this->assertCount(3, $baris, 'Tiga duta harus menjadi tiga baris tabel.');
 
-        $this->assertStringContainsString('Duta ganda (3)', $baris);
-        $this->assertStringContainsString('Alpha Tiga Uji', $baris);
-        $this->assertStringContainsString('Beta Tiga Uji', $baris);
+        // Tidak ada lagi pemotongan: tiap nama punya baris sendiri, bukan lencana "+N".
+        $this->assertStringNotContainsString('+1</span>', implode('', $baris));
 
-        // Dua nama pertama tampil, sisanya diringkas "+1" dan namanya ada di title (ter-escape).
-        $this->assertStringContainsString('>+1</span>', $baris);
-        $this->assertStringContainsString('title="Duta lainnya: Gamma &quot;Kutip&quot; Tiga Uji"', $baris);
+        foreach ([
+            'Alpha Tiga Uji' => ['Bank BJB', '0987654321'],
+            'Beta Tiga Uji' => ['BCA', '1234567890'],
+            // Duta tanpa data rekening: selnya tanda kosong, bukan angka atau nama bank desa lain.
+            'Gamma &quot;Kutip&quot; Tiga Uji' => ['&mdash;', '&mdash;'],
+        ] as $nama => [$bank, $rekening]) {
+            $cocok = array_values(array_filter($baris, fn (string $b) => str_contains($b, $nama)));
+
+            $this->assertCount(1, $cocok, 'Duta '.$nama.' harus muncul tepat pada satu baris.');
+            $this->assertStringContainsString('Duta ganda (3)', $cocok[0], 'Tiap baris tetap memuat badge jumlah desanya.');
+            $this->assertStringContainsString($bank, $cocok[0], 'Baris '.$nama.' tidak memuat banknya.');
+            $this->assertStringContainsString($rekening, $cocok[0], 'Baris '.$nama.' tidak memuat rekeningnya.');
+        }
+
+        // Rekening duta lain tidak boleh tertukar ke baris tetangganya.
+        $barisAlpha = implode('', array_filter($baris, fn (string $b) => str_contains($b, 'Alpha Tiga Uji')));
+        $this->assertStringNotContainsString('1234567890', $barisAlpha);
     }
 
-    /** T7a: tab duta sengaja tidak dapat diekspor; endpoint ekspor menolak nilai level duta. */
-    public function test_ekspor_ditolak_dan_tombol_ekspor_absen_di_tab_duta(): void
+    /** T7a: tab duta dapat diekspor; tombol tampil dan endpoint level=duta membalas .xlsx. */
+    public function test_tab_duta_mempunyai_tombol_dan_endpoint_ekspor(): void
     {
         $this->actingAs($this->superAdmin);
 
         Livewire::test(ApmoSurveiWilayah::class)
             ->call('pilihTab', 'duta')
-            ->assertDontSee('Ekspor Excel')
-            ->assertDontSeeHtml('/admin/apmo/wilayah/export');
+            ->assertSee('Ekspor Excel')
+            ->assertSeeHtml('/admin/apmo/wilayah/export?level=duta');
 
-        // `tab` jatuh ke parameter `level`, dan "duta" bukan level ekspor yang dikenal.
-        $this->get(route('admin.apmo.wilayah.export', ['tab' => 'duta']))->assertStatus(422);
-        $this->get(route('admin.apmo.wilayah.export', ['level' => 'duta']))->assertStatus(422);
+        $ini = $this->get(route('admin.apmo.wilayah.export', ['level' => 'duta']));
+        $ini->assertOk();
+        $ini->assertHeader('Content-Type', ExportWilayahApmoController::TIPE_MIME);
+
+        // Berkasnya berisi nomor rekening: tidak boleh tersimpan di cache bersama/proxy.
+        $ini->assertHeader('Cache-Control', 'no-store, private');
+
+        // `tab` jatuh ke parameter `level`, jadi tautan yang dibagikan dari URL halaman tetap jalan.
+        $this->get(route('admin.apmo.wilayah.export', ['tab' => 'duta']))->assertOk();
+
+        // Saringan status asing ditolak, tidak diam-diam diperluas menjadi "semua".
+        $this->get(route('admin.apmo.wilayah.export', ['level' => 'duta', 'status_duta' => 'asing']))
+            ->assertStatus(422);
     }
 
-    /** T7b: nama duta berasal dari form pendaftaran; harus ter-escape dan tanpa PII di DOM. */
-    public function test_nama_duta_berbahaya_ter_escape_dan_pii_tidak_bocor(): void
+    /** T7b: nama duta ter-escape; hanya bank + rekening yang boleh tampil, PII lain tetap tertutup. */
+    public function test_nama_duta_ter_escape_dan_hanya_rekening_yang_ditampilkan(): void
     {
         $this->actingAs($this->superAdmin);
 
@@ -506,7 +563,7 @@ class ApmoRekapDutaTest extends TestCase
             'nomor_telepon' => '081299998888',
             'email' => 'rahasia.pii.duta@contoh.id',
             'alamat_domisili' => 'Jalan Rahasia PII Nomor Sembilan',
-            'nama_bank' => 'Bank Rahasia PII',
+            'nama_bank' => 'Bank BJB Syariah',
             'nomor_rekening' => '998877665544',
             'tanggal_lahir' => '1990-01-02',
         ]);
@@ -520,17 +577,50 @@ class ApmoRekapDutaTest extends TestCase
         $this->assertStringNotContainsString($namaBerbahaya, $baris);
         $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
 
-        // Tidak ada satu pun PII duta yang ikut ke layar.
+        // Bank dan nomor rekening memang kolom yang diminta pada tab ini.
+        $this->assertStringContainsString('Bank BJB Syariah', $baris);
+        $this->assertStringContainsString('998877665544', $baris);
+
+        // PII duta lainnya tetap tidak boleh ikut ke layar.
         foreach ([
             '081299998888',
             'rahasia.pii.duta@contoh.id',
             'Jalan Rahasia PII Nomor Sembilan',
-            'Bank Rahasia PII',
-            '998877665544',
             '1990-01-02',
         ] as $pii) {
             $this->assertStringNotContainsString($pii, $html, 'Data pribadi duta bocor ke DOM: '.$pii);
         }
+    }
+
+    /**
+     * T7c: rekening hanya dibuka pada tab duta. Tab kecamatan/desa memakai peta nama yang sama
+     * dan tidak boleh ikut menampilkannya.
+     */
+    public function test_rekening_duta_tidak_tampil_di_tab_kecamatan_dan_desa(): void
+    {
+        $this->actingAs($this->superAdmin);
+
+        $this->buatDuta($this->desaSatuDuta, 'Duta Rekening Silang Uji', DutaOlahraga::STATUS_DISETUJUI, true, [
+            'nama_bank' => 'Bank Mandiri',
+            'nomor_rekening' => '13579135799',
+        ]);
+
+        foreach (['kecamatan', 'desa'] as $tab) {
+            $komponen = Livewire::test(ApmoSurveiWilayah::class)
+                ->call('pilihTab', $tab)
+                ->assertDontSee('13579135799')
+                ->assertDontSee('Bank Mandiri');
+
+            // Blok desa baru terisi setelah kecamatannya dibuka; tab desa merender langsung.
+            if ($tab === 'kecamatan') {
+                $komponen->call('bukaKecamatan', $this->kecamatan->id)->assertDontSee('13579135799');
+            }
+        }
+
+        // Namanya sendiri tetap tampil seperti sebelumnya — hanya kolom rekening yang tertutup.
+        Livewire::test(ApmoSurveiWilayah::class)
+            ->call('pilihTab', 'desa')
+            ->assertSee('Duta Rekening Silang Uji');
     }
 
     /** C1: copy KPI harus jujur bahwa hanya duta disetujui & aktif yang dihitung. */

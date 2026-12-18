@@ -4,11 +4,12 @@ namespace App\Support;
 
 use App\Models\Kormi\AngketApmo;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * Definisi kolom laporan wilayah APMO untuk tiga level: rekap kecamatan, rekap desa/kelurahan,
- * dan daftar isian survei.
+ * Definisi kolom laporan wilayah APMO untuk empat level: rekap kecamatan, rekap desa/kelurahan,
+ * rekap duta per orang, dan daftar isian survei.
  *
  * Kelas ini sengaja dipakai bersama oleh tabel di layar dan berkas .xlsx. Kedua permukaan
  * membaca KOLOM_* dan baris*() dari sini, sehingga judul, urutan, lebar, tipe sel, dan label
@@ -53,6 +54,28 @@ final class KolomLaporanApmo
             ['kunci' => 'total', 'label' => 'Jumlah Isian', 'tipe' => 'angka', 'lebar' => 14],
             ['kunci' => 'terakhir', 'label' => 'Terakhir Isian', 'tipe' => 'teks', 'lebar' => 18],
             ['kunci' => 'status', 'label' => 'Status', 'tipe' => 'teks', 'lebar' => 14],
+        ];
+    }
+
+    /**
+     * Kolom tab "Rekap Duta": satu baris per duta, lengkap dengan bank dan nomor rekening.
+     *
+     * Nomor rekening berekor "teks", bukan "angka": sebagian bank memakai nomor berawal nol,
+     * dan BinderNilaiEkspor menulis string apa adanya sehingga nol-nya tidak hilang di Excel.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function kolomDuta(): array
+    {
+        return [
+            ['kunci' => 'nama', 'label' => 'Desa / Kelurahan', 'tipe' => 'teks', 'lebar' => 26],
+            ['kunci' => 'jenis', 'label' => 'Jenis', 'tipe' => 'teks', 'lebar' => 12],
+            ['kunci' => 'wilayah', 'label' => 'Kecamatan', 'tipe' => 'teks', 'lebar' => 26],
+            ['kunci' => 'duta', 'label' => 'Duta Olahraga', 'tipe' => 'teks', 'lebar' => 28],
+            ['kunci' => 'nama_bank', 'label' => 'Bank', 'tipe' => 'teks', 'lebar' => 18],
+            ['kunci' => 'nomor_rekening', 'label' => 'No Rekening', 'tipe' => 'teks', 'lebar' => 22],
+            ['kunci' => 'jumlah_duta', 'label' => 'Jumlah Duta', 'tipe' => 'angka', 'lebar' => 13],
+            ['kunci' => 'status', 'label' => 'Status', 'tipe' => 'teks', 'lebar' => 16],
         ];
     }
 
@@ -121,6 +144,74 @@ final class KolomLaporanApmo
             'terakhir' => (string) ($item['terakhir'] ?? ''),
             'status' => self::status((int) ($item['total'] ?? 0)),
         ];
+    }
+
+    /**
+     * Baris tab "Rekap Duta" dan berkas Excel-nya: satu baris per duta.
+     *
+     * Desa dengan lebih dari satu duta menghasilkan beberapa baris dengan desa yang berulang,
+     * supaya bank dan rekening tidak pernah digabung dalam satu sel yang tidak jelas pasangannya.
+     * Desa tanpa duta tetap dapat satu baris kosong supaya saringan "tanpa duta" masih bisa
+     * diekspor dan dicari di Excel.
+     *
+     * @param  list<array<string, mixed>>  $desa  baris rekap desa hasil penyaringan tab duta
+     * @param  Collection<string, list<array{nama: string, bank: string, rekening: string}>>  $petaRinci
+     * @return list<array<string, mixed>>
+     */
+    public static function barisDuta(array $desa, Collection $petaRinci): array
+    {
+        $baris = [];
+
+        foreach ($desa as $item) {
+            $desaId = (string) ($item['id'] ?? '');
+            $namaDesa = (string) ($item['nama'] ?? '');
+            $jumlahDuta = (int) ($item['jumlah_duta'] ?? 0);
+
+            $dasar = [
+                'nama' => $namaDesa,
+                'jenis' => self::labelJenis($item['jenis'] ?? null, $namaDesa),
+                'wilayah' => (string) ($item['wilayah'] ?? ''),
+                'jumlah_duta' => $jumlahDuta,
+                'status' => self::statusDuta($jumlahDuta),
+            ];
+
+            $rinci = $petaRinci->get($item['id'] ?? null, []);
+
+            if ($rinci === []) {
+                $baris[] = $dasar + [
+                    'duta' => '',
+                    'nama_bank' => '',
+                    'nomor_rekening' => '',
+                    'kunci_baris' => $desaId.'-0',
+                ];
+
+                continue;
+            }
+
+            foreach (array_values($rinci) as $indeks => $duta) {
+                $baris[] = $dasar + [
+                    'duta' => $duta['nama'],
+                    'nama_bank' => $duta['bank'],
+                    'nomor_rekening' => $duta['rekening'],
+                    'kunci_baris' => $desaId.'-'.$indeks,
+                ];
+            }
+        }
+
+        return $baris;
+    }
+
+    /**
+     * Label status tab Rekap Duta. Kata "1 duta" dan "Duta ganda (N)" dipakai lencana di layar
+     * dan sel Status di berkas supaya kedua permukaan menyebut angka yang sama.
+     */
+    public static function statusDuta(int $jumlahDuta): string
+    {
+        return match (true) {
+            $jumlahDuta === 0 => 'Tanpa duta',
+            $jumlahDuta === 1 => '1 duta',
+            default => 'Duta ganda ('.$jumlahDuta.')',
+        };
     }
 
     /**

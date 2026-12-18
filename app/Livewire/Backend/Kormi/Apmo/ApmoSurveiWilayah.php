@@ -4,7 +4,6 @@ namespace App\Livewire\Backend\Kormi\Apmo;
 
 use App\Services\RekapSurveiApmoWilayah;
 use App\Support\KolomLaporanApmo;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -205,6 +204,12 @@ class ApmoSurveiWilayah extends Component
             $param['desa'] = $desaId;
         }
 
+        // Saringan "tanpa/ganda" ikut dikirim supaya berkas berisi baris yang sama dengan layar.
+        // Namanya `status_duta`, bukan `duta`, karena `duta` di halaman ini adalah nama tab.
+        if ($level === 'duta' && $this->statusDuta !== 'semua') {
+            $param['status_duta'] = $this->statusDuta;
+        }
+
         return route('admin.apmo.wilayah.export', $param);
     }
 
@@ -215,17 +220,21 @@ class ApmoSurveiWilayah extends Component
         if ($this->tab === 'duta') {
             // Tab rekap duta tidak membuka rincian isian: semua baris berasal dari master desa
             // dan peta duta yang sama dengan tab desa, lalu disaring status dan kata kunci.
+            $desa = $rekap->desaRekapDuta($data['desa'], $this->statusDuta, $this->cari, $this->urut, $this->arah);
+
             return view('livewire.backend.kormi.apmo.apmo-survei-wilayah', [
-                'baris' => $this->barisDuta($data['desa']),
+                // Tetap per desa: kartu KPI, chip saringan, dan warna baris dihitung dari sini.
+                'baris' => $desa,
+                // Tabel dan berkas ekspor digambar per duta supaya bank/rekening tidak digabung
+                // dalam satu sel saat satu desa punya lebih dari satu duta.
+                'barisDuta' => KolomLaporanApmo::barisDuta($desa, $rekap->petaDutaRinci()),
                 'ringkasan' => $data['ringkasan'],
                 'kecamatanAktif' => null,
                 'desaBuka' => [],
                 'desaAktif' => null,
                 'isian' => ['total' => 0, 'baris' => []],
                 'kolomIsian' => KolomLaporanApmo::kolomIsian(),
-                // Rekap duta tidak diekspor: berkas Excel wilayah sudah memuat kolom duta,
-                // sedangkan angka "tanpa/ganda" hanya bermakna di layar ini.
-                'urlEksporRekap' => null,
+                'urlEksporRekap' => $this->urlEkspor('duta'),
                 'urlEksporDesa' => null,
             ]);
         }
@@ -267,42 +276,6 @@ class ApmoSurveiWilayah extends Component
             'urlEksporRekap' => $this->urlEkspor($this->tab),
             'urlEksporDesa' => $kecamatanAktif ? $this->urlEkspor('desa', $kecamatanAktif['id']) : null,
         ]);
-    }
-
-    /**
-     * Baris tab "Rekap Duta": seluruh desa/kelurahan master dengan jumlah duta hasil peta
-     * yang sama dengan tab desa.
-     *
-     * Saringan status memakai jumlah duta, bukan keberadaan kolom relasi, karena duta yang
-     * belum disetujui atau tidak aktif memang tidak dihitung sebagai duta desa. Urutan "total"
-     * pada tab ini berarti jumlah duta, bukan jumlah isian survei.
-     *
-     * @param  list<array<string, mixed>>  $desa
-     * @return list<array<string, mixed>>
-     */
-    private function barisDuta(array $desa): array
-    {
-        $koleksi = collect($desa);
-
-        $koleksi = match ($this->statusDuta) {
-            'tanpa' => $koleksi->where('jumlah_duta', '=', 0),
-            'ganda' => $koleksi->where('jumlah_duta', '>', 1),
-            default => $koleksi,
-        };
-
-        if (trim($this->cari) !== '') {
-            $kata = Str::lower(trim($this->cari));
-            $koleksi = $koleksi->filter(fn ($item) => Str::contains(Str::lower($item['nama']), $kata)
-                || ($item['wilayah'] && Str::contains(Str::lower($item['wilayah']), $kata)));
-        }
-
-        $kolomUtama = $this->urut === 'total' ? 'jumlah_duta' : 'nama';
-        $arah = $this->arah === 'desc' ? 'desc' : 'asc';
-
-        return $koleksi
-            ->sortBy([[$kolomUtama, $arah], ['nama', 'asc'], ['wilayah', 'asc']])
-            ->values()
-            ->all();
     }
 
     /**

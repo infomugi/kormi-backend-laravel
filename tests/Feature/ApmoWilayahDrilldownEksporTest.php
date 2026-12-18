@@ -66,7 +66,10 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
 
     protected array $namaDutaB = [];
 
-    /** Nilai PII fixture yang tidak boleh muncul di layar maupun berkas ekspor. */
+    /**
+     * Nilai PII fixture. Telepon, email, dan alamat tidak boleh muncul di layar maupun berkas
+     * manapun; bank + nomor rekening hanya boleh muncul di tab dan berkas Rekap Duta.
+     */
     protected array $piiDuta = [];
 
     protected function setUp(): void
@@ -131,7 +134,8 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
 
         // Duta Olahraga: 3 di desa kembar A (dibuat sengaja tidak berurutan supaya urutan
         // abjad dibuktikan), 2 di desa kembar B, plus pendaftaran yang tidak boleh tampil.
-        // Telepon/email/rekening/alamat diisi untuk membuktikan PII tidak ikut ke layar/berkas.
+        // Telepon/email/rekening/alamat diisi untuk membuktikan keempatnya tidak ikut ke layar
+        // maupun berkas rekap desa; di tab Rekap Duta hanya bank + rekening yang memang ditampilkan.
         $this->namaDutaA = [
             'Ahmad Uji Duta '.$token,
             'Citra Uji Duta '.$token,
@@ -841,6 +845,138 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
         $this->assertStringContainsString($this->namaDutaA[0], $teksExcel);
     }
 
+    // ----------------------------------------- ekspor level=duta (bank + nomor rekening)
+
+    /**
+     * Bank dan nomor rekening memang ditampilkan, tetapi hanya pada tab/berkas Rekap Duta.
+     * Batas untuk telepon, email, dan alamat tetap dijaga uji di atas.
+     */
+    public function test_ekspor_duta_memakai_kolom_dan_baris_yang_tampil_di_tab_rekap_duta(): void
+    {
+        $arsip = $this->unduh(['level' => 'duta', 'cari' => $this->namaDesaKembar]);
+        $lembar = $arsip['lembar'];
+
+        $this->assertSame('Rekap Duta', $arsip['nama']);
+        $this->assertSame(
+            ['Desa / Kelurahan', 'Jenis', 'Kecamatan', 'Duta Olahraga', 'Bank', 'No Rekening', 'Jumlah Duta', 'Status'],
+            $arsip['kepala'],
+        );
+        $this->assertSame(count(KolomLaporanApmo::kolomDuta()), count($arsip['kepala']));
+        $this->assertSame('H', $arsip['kolom'], 'Berkas duta selebar delapan kolom.');
+
+        $wilayah = $this->kolom($lembar, 'C', 2, $arsip['baris']);
+        $duta = $this->kolom($lembar, 'D', 2, $arsip['baris']);
+        $bank = $this->kolom($lembar, 'E', 2, $arsip['baris']);
+        $rekening = $this->kolom($lembar, 'F', 2, $arsip['baris']);
+        $jumlah = $this->kolom($lembar, 'G', 2, $arsip['baris']);
+        $status = $this->kolom($lembar, 'H', 2, $arsip['baris']);
+
+        // Dua desa bernama sama, 3 + 2 duta: berkas digambar per duta sehingga desanya berulang.
+        $this->assertSame(1 + 5, $arsip['baris']);
+
+        $milikA = array_keys($wilayah, $this->kecamatanA->nama_kecamatan, true);
+        $this->assertCount(3, $milikA);
+        $this->assertSame($this->namaDutaA, array_map(fn (int $i) => $duta[$i], $milikA), 'Duta se-desa terurut abjad seperti di layar.');
+        $this->assertSame([3, 3, 3], array_map(fn (int $i) => (int) $jumlah[$i], $milikA));
+        $this->assertSame(['Duta ganda (3)', 'Duta ganda (3)', 'Duta ganda (3)'], array_map(fn (int $i) => $status[$i], $milikA));
+
+        // Rekening menempel pada dutanya sendiri, bukan digabung dalam satu sel.
+        $this->assertSame('Bank Uji', $bank[$milikA[0]]);
+        $this->assertSame('9000000000001', $rekening[$milikA[0]]);
+        $this->assertSame('', (string) $bank[$milikA[1]], 'Duta tanpa bank ditulis kosong, bukan menumpang rekening duta lain.');
+        $this->assertSame('', (string) $rekening[$milikA[2]]);
+        $this->assertStringNotContainsString('—', $this->teksLembar($lembar), 'Excel tidak boleh memakai tanda kosong layar.');
+    }
+
+    public function test_ekspor_duta_menghormati_saringan_status_dan_sama_dengan_layar(): void
+    {
+        $keduaDesaKembarPunyaDuta = $this->unduh(['level' => 'duta', 'status_duta' => 'tanpa', 'cari' => $this->namaDesaKembar]);
+        $this->assertSame(1, $keduaDesaKembarPunyaDuta['baris'], 'Saringan "tanpa" harus menghapus baris duta ganda.');
+
+        $ganda = $this->unduh(['level' => 'duta', 'status_duta' => 'ganda', 'cari' => $this->namaDesaKembar]);
+        $this->assertSame(1 + 5, $ganda['baris']);
+
+        // Layar dengan saringan yang sama harus menghasilkan isi berkas yang sama.
+        $barisLayar = Livewire::test(ApmoSurveiWilayah::class)
+            ->set('tab', 'duta')
+            ->set('statusDuta', 'ganda')
+            ->set('cari', $this->namaDesaKembar)
+            ->viewData('barisDuta');
+
+        $this->assertCount(5, $barisLayar);
+        $this->assertSame(
+            array_map(fn (array $item) => (string) $item['duta'], $barisLayar),
+            array_map('strval', $this->kolom($ganda['lembar'], 'D', 2, $ganda['baris'])),
+            'Nama dan urutan baris berkas harus sama dengan tabel di layar.'
+        );
+        $this->assertSame(
+            array_map(fn (array $item) => (string) $item['nomor_rekening'], $barisLayar),
+            array_map('strval', $this->kolom($ganda['lembar'], 'F', 2, $ganda['baris'])),
+            'Nomor rekening di berkas harus persis yang dibaca layar.'
+        );
+    }
+
+    public function test_desa_tanpa_duta_tetap_mendapat_satu_baris_kosong_di_berkas_duta(): void
+    {
+        $arsip = $this->unduh(['level' => 'duta', 'cari' => 'Kelurahan Uji Sepi']);
+        $lembar = $arsip['lembar'];
+
+        $this->assertSame(1 + 1, $arsip['baris'], 'Desa tanpa duta harus tetap ada supaya saringan "tanpa" bisa diekspor.');
+        $this->assertSame($this->desaKosongA->nama_desa_kelurahan, $lembar->getCell('A2')->getValue());
+        $this->assertSame('Kelurahan', $lembar->getCell('B2')->getValue());
+
+        foreach (['D', 'E', 'F'] as $huruf) {
+            $this->assertSame('', (string) $lembar->getCell($huruf.'2')->getValue(), 'Sel '.$huruf.' dibiarkan kosong, bukan "—".');
+        }
+
+        $this->assertSame(0, (int) $lembar->getCell('G2')->getValue());
+        $this->assertSame('Tanpa duta', $lembar->getCell('H2')->getValue());
+    }
+
+    public function test_nomor_rekening_duta_berawal_nol_tetap_teks_di_berkas(): void
+    {
+        $token = Str::upper(Str::random(5));
+        $namaDesa = 'Desa Rekening Nol '.$token;
+
+        $desa = DesaKelurahan::create([
+            'kecamatan_id' => $this->kecamatanA->id,
+            'nama_desa_kelurahan' => $namaDesa,
+            'slug' => 'desa-rekening-nol-'.Str::lower($token),
+            'jenis' => 'desa',
+        ]);
+        $this->buatDuta($this->kecamatanA, $desa, 'Nol Uji Duta '.$token, [
+            'nama_bank' => 'Bank Nol',
+            'nomor_rekening' => '0012345678',
+        ]);
+
+        $arsip = $this->unduh(['level' => 'duta', 'cari' => $namaDesa]);
+        $sel = $arsip['lembar']->getCell('F2');
+
+        $this->assertSame(1 + 1, $arsip['baris']);
+        $this->assertIsString($sel->getValue(), 'Nomor rekening tidak boleh ditafsirkan sebagai angka.');
+        $this->assertSame('0012345678', $sel->getValue(), 'Nol di depan rekening harus bertahan di Excel.');
+        $this->assertSame('Bank Nol', $arsip['lembar']->getCell('E2')->getValue());
+        $this->assertSame('1 duta', $arsip['lembar']->getCell('H2')->getValue());
+    }
+
+    public function test_ekspor_duta_tidak_memuat_telepon_email_dan_alamat_duta(): void
+    {
+        $arsip = $this->unduh(['level' => 'duta', 'cari' => $this->namaDesaKembar]);
+        $teks = $this->teksLembar($arsip['lembar']);
+
+        $this->assertStringContainsString('Bank Uji', $teks);
+        $this->assertStringContainsString('9000000000001', $teks);
+
+        foreach (['nomor_telepon', 'email', 'alamat_domisili'] as $kunci) {
+            $this->assertStringNotContainsString($this->piiDuta[$kunci], $teks, $kunci.' ikut ke berkas Rekap Duta.');
+        }
+
+        // Pendaftaran yang belum disetujui / ditolak / nonaktif tidak ikut punya baris.
+        foreach (['Menunggu Uji', 'Ditolak Uji', 'Nonaktif Uji'] as $nama) {
+            $this->assertStringNotContainsString($nama, $teks);
+        }
+    }
+
     public function test_duta_dibaca_satu_query_dan_tidak_bertambah_saat_desa_bertambah(): void
     {
         DB::flushQueryLog();
@@ -891,6 +1027,10 @@ class ApmoWilayahDrilldownEksporTest extends TestCase
 
         $desa = $this->namaBerkas(['level' => 'desa', 'kecamatan' => $this->kecamatanA->id]);
         $this->assertMatchesRegularExpression('/^rekap-wilayah-apmo-desa-kecamatan-uji-ekspor-a-\S+-\d{4}-\d{2}-\d{2}\.xlsx$/', $desa);
+
+        // Saringan status duta tidak ikut ditulis di nama: satu level, beberapa variasi isi.
+        $duta = $this->namaBerkas(['level' => 'duta', 'status_duta' => 'ganda']);
+        $this->assertMatchesRegularExpression('/^rekap-wilayah-apmo-duta-\d{4}-\d{2}-\d{2}\.xlsx$/', $duta);
     }
 
     public function test_ekspor_hasil_kosong_tetap_menghasilkan_berkas_valid(): void

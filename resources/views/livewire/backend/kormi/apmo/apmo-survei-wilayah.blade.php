@@ -16,7 +16,7 @@
                     :href="$urlEksporRekap"
                     variant="emerald"
                     icon="file-spreadsheet"
-                    title="Unduh rekap {{ $tab === 'kecamatan' ? 'kecamatan' : 'desa/kelurahan' }} yang sedang tampil ke berkas Excel"
+                    title="Unduh rekap {{ ['kecamatan' => 'kecamatan', 'desa' => 'desa/kelurahan', 'duta' => 'duta'][$tab] ?? 'wilayah' }} yang sedang tampil ke berkas Excel"
                 >
                     Ekspor Excel
                 </x-ui.button>
@@ -187,20 +187,23 @@
                             </button>
                         </th>
                         <th class="p-4">Duta Olahraga</th>
+                        <th class="p-4">Bank</th>
+                        <th class="p-4">No Rekening</th>
                         <th class="p-4 text-center">Status</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                    @forelse($baris as $item)
+                    @forelse($barisDuta as $item)
                         @php
                             $jumlahDuta = (int) ($item['jumlah_duta'] ?? 0);
                             $warnaBaris = $jumlahDuta === 0 ? 'bg-rose-50/70 hover:bg-rose-50' : ($jumlahDuta > 1 ? 'bg-amber-50/60 hover:bg-amber-50' : 'hover:bg-slate-50/60');
+                            $varianStatus = $jumlahDuta === 0 ? 'rose' : ($jumlahDuta > 1 ? 'amber' : 'emerald');
                         @endphp
-                        <tr wire:key="duta-{{ $item['id'] }}" class="transition-colors {{ $warnaBaris }}">
+                        <tr wire:key="duta-{{ $item['kunci_baris'] }}" class="transition-colors {{ $warnaBaris }}">
                             <td class="p-4">
                                 <div class="flex items-center gap-1.5">
                                     <span class="font-extrabold {{ $jumlahDuta === 0 ? 'text-rose-700' : 'text-slate-900' }}">{{ $item['nama'] }}</span>
-                                    @if(\App\Support\KolomLaporanApmo::labelJenis($item['jenis'] ?? null, $item['nama']) === 'Kelurahan')
+                                    @if($item['jenis'] === 'Kelurahan')
                                         <span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[9px] font-bold uppercase tracking-wide">Kelurahan</span>
                                     @endif
                                 </div>
@@ -214,21 +217,36 @@
                                 </span>
                             </td>
                             <td class="p-4">
-                                @include('livewire.backend.kormi.apmo.partials.sel-duta', ['duta' => $item['duta'] ?? []])
+                                @if($item['duta'] !== '')
+                                    <span class="text-slate-700">{{ $item['duta'] }}</span>
+                                @else
+                                    <span class="italic text-slate-400" title="Belum ada Duta Olahraga aktif">&mdash;</span>
+                                @endif
+                            </td>
+                            <td class="p-4">
+                                @if($item['nama_bank'] !== '')
+                                    <span class="text-slate-700 font-semibold">{{ $item['nama_bank'] }}</span>
+                                @else
+                                    <span class="italic text-slate-400" title="Duta ini belum mengisi nama bank">&mdash;</span>
+                                @endif
+                            </td>
+                            <td class="p-4">
+                                @if($item['nomor_rekening'] !== '')
+                                    {{-- font-mono + spasi lebar: nomor rekening dibaca per digit, bukan sebagai angka --}}
+                                    <span class="font-mono text-[11px] sm:text-xs tracking-wide text-slate-700">{{ $item['nomor_rekening'] }}</span>
+                                @else
+                                    <span class="italic text-slate-400" title="Duta ini belum mengisi nomor rekening">&mdash;</span>
+                                @endif
                             </td>
                             <td class="p-4 text-center">
-                                @if($jumlahDuta === 0)
-                                    <x-ui.badge variant="rose" :dot="true" size="sm">Tanpa duta</x-ui.badge>
-                                @elseif($jumlahDuta > 1)
-                                    <x-ui.badge variant="amber" :dot="true" size="sm">Duta ganda ({{ $jumlahDuta }})</x-ui.badge>
-                                @else
-                                    <x-ui.badge variant="emerald" :dot="true" size="sm">1 duta</x-ui.badge>
-                                @endif
+                                <x-ui.badge :variant="$varianStatus" :dot="true" size="sm">
+                                    {{ \App\Support\KolomLaporanApmo::statusDuta($jumlahDuta) }}
+                                </x-ui.badge>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="p-10 text-center">
+                            <td colspan="7" class="p-10 text-center">
                                 <i data-lucide="inbox" class="w-8 h-8 mx-auto text-slate-300"></i>
                                 <p class="mt-2 text-sm font-bold text-slate-600">Tidak ada desa yang cocok</p>
                                 <p class="text-xs text-slate-400 mt-0.5">
@@ -249,7 +267,8 @@
             </table>
         </div>
         <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/60 text-[11px] font-semibold text-slate-500">
-            {{ number_format(count($baris)) }} desa/kelurahan ditampilkan ·
+            {{ number_format(count($barisDuta)) }} baris duta dari {{ number_format(count($baris)) }} desa/kelurahan ·
+            Satu baris untuk tiap duta; desa dengan lebih dari satu duta berulang supaya rekening tidak tertukar ·
             Duta dihitung dari pendaftaran yang disetujui dan aktif ·
             Klik judul kolom "Desa / Kelurahan" atau "Jumlah Duta" untuk mengurutkan.
         </div>
