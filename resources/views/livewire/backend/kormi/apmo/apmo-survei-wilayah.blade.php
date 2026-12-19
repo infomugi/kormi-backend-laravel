@@ -1,4 +1,33 @@
 <div class="space-y-6">
+    <!-- FLASH NOTIFICATION: hasil isian langsung tab Rekap Duta -->
+    @if(session()->has('pesan'))
+        <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs sm:text-sm font-bold flex items-center justify-between shadow-xs animate-in fade-in slide-in-from-top-2 duration-200">
+            <div class="flex items-center gap-3">
+                <div class="w-7 h-7 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                </div>
+                <span>{{ session('pesan') }}</span>
+            </div>
+            <button type="button" @click="$el.parentElement.remove()" class="text-emerald-500 hover:text-emerald-800 p-1.5 rounded-lg transition-colors cursor-pointer">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+    @endif
+
+    @if(session()->has('error'))
+        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-800 text-xs sm:text-sm font-bold flex items-center justify-between shadow-xs animate-in fade-in slide-in-from-top-2 duration-200">
+            <div class="flex items-center gap-3">
+                <div class="w-7 h-7 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                </div>
+                <span>{{ session('error') }}</span>
+            </div>
+            <button type="button" @click="$el.parentElement.remove()" class="text-rose-500 hover:text-rose-800 p-1.5 rounded-lg transition-colors cursor-pointer">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+    @endif
+
     <!-- Header -->
     <x-ui.header
         title="Monitoring Survei APMO per Wilayah"
@@ -193,11 +222,29 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
+                    @php
+                        // Opsi <select> untuk sel Bank. Daftarnya sama dengan formulir pendaftaran
+                        // duta; bank lama di luar daftar (data import) tetap diselipkan supaya
+                        // pilihan yang sedang terisi tidak hilang dari dropdown.
+                        $opsiBank = static function (string $terpakai): array {
+                            $daftar = \App\Livewire\Frontend\Kormi\Tentang\DutaOlahragaDaftar::DAFTAR_BANK;
+
+                            if ($terpakai !== '' && ! in_array($terpakai, $daftar, true)) {
+                                array_unshift($daftar, $terpakai);
+                            }
+
+                            return array_merge(
+                                [['value' => '', 'label' => '— belum diisi —']],
+                                array_map(static fn (string $bank): array => ['value' => $bank, 'label' => $bank], $daftar)
+                            );
+                        };
+                    @endphp
                     @forelse($barisDuta as $item)
                         @php
                             $jumlahDuta = (int) ($item['jumlah_duta'] ?? 0);
                             $warnaBaris = $jumlahDuta === 0 ? 'bg-rose-50/70 hover:bg-rose-50' : ($jumlahDuta > 1 ? 'bg-amber-50/60 hover:bg-amber-50' : 'hover:bg-slate-50/60');
                             $varianStatus = $jumlahDuta === 0 ? 'rose' : ($jumlahDuta > 1 ? 'amber' : 'emerald');
+                            $dutaId = (string) ($item['duta_id'] ?? '');
                         @endphp
                         <tr wire:key="duta-{{ $item['kunci_baris'] }}" class="transition-colors {{ $warnaBaris }}">
                             <td class="p-4">
@@ -217,25 +264,48 @@
                                 </span>
                             </td>
                             <td class="p-4">
-                                @if($item['duta'] !== '')
-                                    <span class="text-slate-700">{{ $item['duta'] }}</span>
+                                @if($dutaId !== '')
+                                    <x-table.editable-cell
+                                        :model-id="$dutaId"
+                                        field="nama_lengkap"
+                                        :value="$item['duta']"
+                                        placeholder="Klik untuk ubah nama"
+                                    >
+                                        <span class="text-slate-700">{{ $item['duta'] }}</span>
+                                    </x-table.editable-cell>
                                 @else
                                     <span class="italic text-slate-400" title="Belum ada Duta Olahraga aktif">&mdash;</span>
                                 @endif
                             </td>
                             <td class="p-4">
-                                @if($item['nama_bank'] !== '')
-                                    <span class="text-slate-700 font-semibold">{{ $item['nama_bank'] }}</span>
+                                @if($dutaId !== '')
+                                    <x-table.editable-cell
+                                        :model-id="$dutaId"
+                                        field="nama_bank"
+                                        type="select"
+                                        :options="$opsiBank((string) $item['nama_bank'])"
+                                        :value="$item['nama_bank']"
+                                        placeholder="Pilih bank"
+                                    />
                                 @else
-                                    <span class="italic text-slate-400" title="Duta ini belum mengisi nama bank">&mdash;</span>
+                                    <span class="italic text-slate-400" title="Belum ada Duta Olahraga aktif">&mdash;</span>
                                 @endif
                             </td>
                             <td class="p-4">
-                                @if($item['nomor_rekening'] !== '')
-                                    {{-- font-mono + spasi lebar: nomor rekening dibaca per digit, bukan sebagai angka --}}
-                                    <span class="font-mono text-[11px] sm:text-xs tracking-wide text-slate-700">{{ $item['nomor_rekening'] }}</span>
+                                @if($dutaId !== '')
+                                    {{-- tipe "text", bukan "number": sebagian bank memakai nomor berawal
+                                         nol yang hilang kalau inputnya angka. --}}
+                                    <x-table.editable-cell
+                                        :model-id="$dutaId"
+                                        field="nomor_rekening"
+                                        :value="$item['nomor_rekening']"
+                                        placeholder="Klik untuk isi rekening"
+                                    >
+                                        {{-- font-mono + spasi lebar: nomor rekening dibaca per digit, bukan sebagai angka --}}
+                                        <span class="font-mono text-[11px] sm:text-xs tracking-wide text-slate-700">{{ $item['nomor_rekening'] }}</span>
+                                    </x-table.editable-cell>
                                 @else
-                                    <span class="italic text-slate-400" title="Duta ini belum mengisi nomor rekening">&mdash;</span>
+                                    <span class="italic text-slate-400" title="Belum ada Duta Olahraga aktif">&mdash;</span>
                                 @endif
                             </td>
                             <td class="p-4 text-center">
@@ -270,7 +340,8 @@
             {{ number_format(count($barisDuta)) }} baris duta dari {{ number_format(count($baris)) }} desa/kelurahan ·
             Satu baris untuk tiap duta; desa dengan lebih dari satu duta berulang supaya rekening tidak tertukar ·
             Duta dihitung dari pendaftaran yang disetujui dan aktif ·
-            Klik judul kolom "Desa / Kelurahan" atau "Jumlah Duta" untuk mengurutkan.
+            Klik judul kolom "Desa / Kelurahan" atau "Jumlah Duta" untuk mengurutkan ·
+            Klik sel nama duta, bank, atau nomor rekening untuk mengubahnya langsung; Enter simpan, Esc batal.
         </div>
     </div>
     @else

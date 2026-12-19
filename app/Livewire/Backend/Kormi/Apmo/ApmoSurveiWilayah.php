@@ -2,8 +2,12 @@
 
 namespace App\Livewire\Backend\Kormi\Apmo;
 
+use App\Livewire\Frontend\Kormi\Tentang\DutaOlahragaDaftar;
+use App\Models\Kormi\DutaOlahraga;
 use App\Services\RekapSurveiApmoWilayah;
 use App\Support\KolomLaporanApmo;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -175,6 +179,120 @@ class ApmoSurveiWilayah extends Component
     public function muatIsianBerikut(): void
     {
         $this->batasIsian += RekapSurveiApmoWilayah::BATAS_ISIAN;
+    }
+
+    // ==========================================
+    // ISIAN LANGSUNG TAB REKAP DUTA
+    // ==========================================
+
+    /**
+     * Kolom duta yang boleh diubah langsung dari tab Rekap Duta.
+     *
+     * Hanya tiga kolom pembayaran/identitas ini: telepon, email, dan alamat duta tetap hanya
+     * ada di halaman Duta, supaya tab wilayah tidak menjadi salinan formulir duta.
+     */
+    private const BIDANG_SUNTING = ['nama_lengkap', 'nama_bank', 'nomor_rekening'];
+
+    /**
+     * Simpan satu kolom satu duta dari sel tabel. Ditulis sebagai method terpisah, bukan lewat
+     * DutaKelola, karena halaman ini menyaring dan mengurut barisnya sendiri.
+     *
+     * Gagal validasi dibalas flash 'error' dan TIDAK dilempar sebagai ValidationException:
+     * komponen x-table.editable-cell menutup selnya begitu panggilan selesai, sedangkan
+     * exception membuat Livewire menolak panggilan sehingga sel membeku berisi teks yang ditolak.
+     *
+     * Setelah simpan, render() membaca ulang rekapnya (service dibuat per permintaan, jadi
+     * simpanan petaDutaRinci tidak dipakai dari sebelum edit), sehingga baris ikut pindah ke
+     * posisi abjad baru dan angka "Jumlah Duta" tetap benar.
+     */
+    public function updateFieldInline(string $id, string $field, mixed $value): void
+    {
+        abort_unless(auth()->check() && auth()->user()->isSuperAdmin(), 403);
+
+        if (! in_array($field, self::BIDANG_SUNTING, true)) {
+            $this->tolak('Kolom duta tersebut tidak bisa diubah dari halaman ini.');
+
+            return;
+        }
+
+        $duta = DutaOlahraga::find($id);
+
+        if (! $duta) {
+            $this->tolak('Data duta itu tidak ditemukan. Muat ulang halaman lalu pilih ulang.');
+
+            return;
+        }
+
+        $nilai = is_scalar($value) ? trim((string) $value) : '';
+
+        // Nilai yang sama persis dengan yang tersimpan bukan perubahan: dihentikan sebelum validasi
+        // supaya duta dengan bank lama di luar daftar (hasil import) tidak tertolak saat
+        // pilihannya hanya dibuka ulang tanpa diganti.
+        if ($nilai === trim((string) $duta->{$field})) {
+            return;
+        }
+
+        $tersimpan = $this->suntingKolomDuta($duta, $field, $nilai);
+
+        if ($tersimpan === false) {
+            return;
+        }
+
+        $duta->save();
+
+        session()->flash('pesan', $this->pesanSukses($field, $duta->nama_lengkap));
+    }
+
+    /**
+     * Validasikan dan tempel satu nilai ke model; false bila ditolak (pesan sudah diflash).
+     */
+    private function suntingKolomDuta(DutaOlahraga $duta, string $field, string $nilai): bool
+    {
+        $aturan = match ($field) {
+            'nama_lengkap' => ['required', 'min:3', 'max:150'],
+            'nama_bank' => ['nullable', Rule::in(DutaOlahragaDaftar::DAFTAR_BANK)],
+            default => ['nullable', 'digits_between:6,25'],
+        };
+
+        $validator = Validator::make(
+            [$field => $nilai === '' ? null : $nilai],
+            [$field => $aturan],
+            [
+                'nama_lengkap.required' => 'Nama duta wajib diisi.',
+                'nama_lengkap.min' => 'Nama duta minimal 3 karakter.',
+                'nama_lengkap.max' => 'Nama duta maksimal 150 karakter.',
+                'nama_bank.in' => 'Bank yang dipilih tidak ada dalam daftar bank.',
+                'nomor_rekening.digits_between' => 'Nomor rekening harus berupa angka 6-25 digit.',
+            ]
+        );
+
+        if ($validator->fails()) {
+            $this->tolak($validator->errors()->first($field));
+
+            return false;
+        }
+
+        // Kolom ini boleh kosong di database: nilai kosong ditulis null supaya rekap dan berkas
+        // Excel menampilkan sel kosong, bukan string kosong yang dianggap terisi.
+        $duta->{$field} = $nilai === '' ? null : $nilai;
+
+        return true;
+    }
+
+    private function pesanSukses(string $field, string $namaDuta): string
+    {
+        $kolom = match ($field) {
+            'nama_lengkap' => 'nama duta',
+            'nama_bank' => 'nama bank',
+            default => 'nomor rekening',
+        };
+
+        return 'Berhasil mengubah '.$kolom.' untuk '.$namaDuta.'.';
+    }
+
+    private function tolak(string $pesan): void
+    {
+        session()->flash('error', $pesan);
     }
 
     /**

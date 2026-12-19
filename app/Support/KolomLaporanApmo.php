@@ -154,8 +154,12 @@ final class KolomLaporanApmo
      * Desa tanpa duta tetap dapat satu baris kosong supaya saringan "tanpa duta" masih bisa
      * diekspor dan dicari di Excel.
      *
+     * `duta_id` dipakai layar untuk menyunting nama/bank/rekening baris itu langsung; berkas
+     * ekspor tidak pernah membacanya karena kunci itu tidak ada di kolomDuta(). Baris tanpa duta
+     * mendapat duta_id kosong supaya selnya tetap tampil "—" dan tidak bisa diklik.
+     *
      * @param  list<array<string, mixed>>  $desa  baris rekap desa hasil penyaringan tab duta
-     * @param  Collection<string, list<array{nama: string, bank: string, rekening: string}>>  $petaRinci
+     * @param  Collection<string, list<array{id: string, nama: string, bank: string, rekening: string}>>  $petaRinci
      * @return list<array<string, mixed>>
      */
     public static function barisDuta(array $desa, Collection $petaRinci): array
@@ -182,6 +186,7 @@ final class KolomLaporanApmo
                     'duta' => '',
                     'nama_bank' => '',
                     'nomor_rekening' => '',
+                    'duta_id' => '',
                     'kunci_baris' => $desaId.'-0',
                 ];
 
@@ -193,6 +198,7 @@ final class KolomLaporanApmo
                     'duta' => $duta['nama'],
                     'nama_bank' => $duta['bank'],
                     'nomor_rekening' => $duta['rekening'],
+                    'duta_id' => $duta['id'],
                     'kunci_baris' => $desaId.'-'.$indeks,
                 ];
             }

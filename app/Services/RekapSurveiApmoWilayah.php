@@ -38,7 +38,7 @@ class RekapSurveiApmoWilayah
      * Simpanan petaDutaRinci(): dipanggil tiap render tab Rekap Duta, dan dua kali pada
      * permintaan yang juga menyiapkan tautan ekspor.
      *
-     * @var Collection<string, list<array{nama: string, bank: string, rekening: string}>>|null
+     * @var Collection<string, list<array{id: string, nama: string, bank: string, rekening: string}>>|null
      */
     private ?Collection $petaDutaRinciTersimpan = null;
 
@@ -289,7 +289,11 @@ class RekapSurveiApmoWilayah
      * Kueri ini hanya dijalankan tab Rekap Duta; tab kecamatan/desa tidak pernah menyentuh
      * kolom rekening.
      *
-     * @return Collection<string, list<array{nama: string, bank: string, rekening: string}>>
+     * `id` duta ikut diambil supaya tiap baris tab ini bisa disunting langsung dari layar.
+     * Kunci itu tidak pernah masuk berkas: kolom ekspor ditetapkan KolomLaporanApmo::kolomDuta()
+     * dan EksporRekapWilayah hanya membaca kunci yang terdaftar di sana.
+     *
+     * @return Collection<string, list<array{id: string, nama: string, bank: string, rekening: string}>>
      */
     public function petaDutaRinci(): Collection
     {
@@ -298,7 +302,7 @@ class RekapSurveiApmoWilayah
         }
 
         return $this->petaDutaRinciTersimpan = $this
-            ->kueriDuta(['desa_kelurahan_id', 'nama_lengkap', 'nama_bank', 'nomor_rekening'])
+            ->kueriDuta(['id', 'desa_kelurahan_id', 'nama_lengkap', 'nama_bank', 'nomor_rekening'])
             ->get()
             // Nama kosong membuat baris tanpa identitas; sama seperti petaDuta(), dutanya tidak
             // dihitung sehingga kedua peta tetap sepakat tentang jumlah duta sebuah desa.
@@ -307,6 +311,7 @@ class RekapSurveiApmoWilayah
             ->groupBy('desa_kelurahan_id')
             ->map(fn (Collection $duta) => $duta
                 ->map(fn (DutaOlahraga $model) => [
+                    'id' => (string) $model->id,
                     'nama' => trim((string) $model->nama_lengkap),
                     'bank' => trim((string) $model->nama_bank),
                     'rekening' => trim((string) $model->nomor_rekening),
