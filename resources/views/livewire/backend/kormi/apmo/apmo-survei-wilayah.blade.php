@@ -219,6 +219,7 @@
                         <th class="p-4">Bank</th>
                         <th class="p-4">No Rekening</th>
                         <th class="p-4 text-center">Status</th>
+                        <th class="p-4 text-right">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -286,7 +287,16 @@
                                         :options="$opsiBank((string) $item['nama_bank'])"
                                         :value="$item['nama_bank']"
                                         placeholder="Pilih bank"
-                                    />
+                                    >
+                                        {{-- slot dibaca duluan oleh komponen, jadi nilai kosong
+                                             harus digambar sendiri: tanpa ini sel bank tanpa data
+                                             tampil hampa, bukan tanda kosong seperti kolom lainnya --}}
+                                        @if((string) $item['nama_bank'] !== '')
+                                            <span class="font-bold text-slate-700">{{ $item['nama_bank'] }}</span>
+                                        @else
+                                            <span class="italic text-slate-400">&mdash;</span>
+                                        @endif
+                                    </x-table.editable-cell>
                                 @else
                                     <span class="italic text-slate-400" title="Belum ada Duta Olahraga aktif">&mdash;</span>
                                 @endif
@@ -302,7 +312,11 @@
                                         placeholder="Klik untuk isi rekening"
                                     >
                                         {{-- font-mono + spasi lebar: nomor rekening dibaca per digit, bukan sebagai angka --}}
-                                        <span class="font-mono text-[11px] sm:text-xs tracking-wide text-slate-700">{{ $item['nomor_rekening'] }}</span>
+                                        @if((string) $item['nomor_rekening'] !== '')
+                                            <span class="font-mono text-[11px] sm:text-xs tracking-wide text-slate-700">{{ $item['nomor_rekening'] }}</span>
+                                        @else
+                                            <span class="italic text-slate-400">&mdash;</span>
+                                        @endif
                                     </x-table.editable-cell>
                                 @else
                                     <span class="italic text-slate-400" title="Belum ada Duta Olahraga aktif">&mdash;</span>
@@ -313,10 +327,25 @@
                                     {{ \App\Support\KolomLaporanApmo::statusDuta($jumlahDuta) }}
                                 </x-ui.badge>
                             </td>
+                            <td class="p-4 text-right whitespace-nowrap">
+                                @if($dutaId !== '')
+                                    <x-ui.button
+                                        variant="secondary"
+                                        size="sm"
+                                        icon="pencil"
+                                        wire:click="bukaFormProfil('{{ $dutaId }}')"
+                                        title="Ubah profil lengkap duta {{ $item['duta'] }} tanpa pindah halaman"
+                                    >
+                                        Edit Profil
+                                    </x-ui.button>
+                                @else
+                                    <span class="italic text-slate-400 text-[11px]">&mdash;</span>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="p-10 text-center">
+                            <td colspan="8" class="p-10 text-center">
                                 <i data-lucide="inbox" class="w-8 h-8 mx-auto text-slate-300"></i>
                                 <p class="mt-2 text-sm font-bold text-slate-600">Tidak ada desa yang cocok</p>
                                 <p class="text-xs text-slate-400 mt-0.5">
@@ -341,9 +370,225 @@
             Satu baris untuk tiap duta; desa dengan lebih dari satu duta berulang supaya rekening tidak tertukar ·
             Duta dihitung dari pendaftaran yang disetujui dan aktif ·
             Klik judul kolom "Desa / Kelurahan" atau "Jumlah Duta" untuk mengurutkan ·
-            Klik sel nama duta, bank, atau nomor rekening untuk mengubahnya langsung; Enter simpan, Esc batal.
+            Klik sel nama duta, bank, atau nomor rekening untuk mengubahnya langsung; Enter simpan, Esc batal ·
+            Tombol "Edit Profil" membuka formulir lengkap duta (identitas, kontak, prestasi, bank, foto).
         </div>
     </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: EDIT PROFIL DUTA                                   -->
+    <!-- ========================================================= -->
+    @if($tampilkanModalProfil)
+        <div
+            class="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
+            @keydown.window.escape="tutupFormProfil()"
+        >
+            {{-- Klik di luar panel menutup modal; klik di dalam panel tidak merambat ke sini. --}}
+            <div x-data @click.self="tutupFormProfil()" class="w-full max-w-4xl my-4">
+                <div class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 overflow-hidden">
+                    <div class="px-5 sm:px-7 py-4 border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-teal-50/70 flex items-start justify-between gap-3">
+                        <div class="flex items-start gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-2xl bg-white text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-100 shadow-2xs">
+                                <i data-lucide="id-card" class="w-5 h-5"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-sm sm:text-base font-black text-slate-900 truncate">Edit Profil Duta Olahraga</h3>
+                                <p class="text-[11px] sm:text-xs text-slate-500 font-semibold truncate">{{ $profilNama }}</p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            wire:click="tutupFormProfil"
+                            class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white/70 transition-colors cursor-pointer shrink-0"
+                            title="Tutup tanpa menyimpan"
+                        >
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    @if($errors->any())
+                        <div class="mx-5 sm:mx-7 mt-4 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-start gap-2.5">
+                            <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+                            <div>
+                                <span class="block text-rose-900">Data belum tersimpan</span>
+                                <ul class="list-disc list-inside mt-0.5 space-y-0.5 font-semibold text-rose-700">
+                                    @foreach($errors->all() as $pesanKesalahan)
+                                        <li>{{ $pesanKesalahan }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        </div>
+                    @endif
+
+                    <form wire:submit.prevent="simpanProfil" class="p-5 sm:p-7 space-y-6">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                            <div class="lg:col-span-7 space-y-4">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                    <div class="sm:col-span-2">
+                                        <x-form.field label="Nama Lengkap" name="nama_lengkap" :required="true">
+                                            <x-form.input name="nama_lengkap" wire:model="nama_lengkap" placeholder="Nama duta olahraga" icon="user" />
+                                        </x-form.field>
+                                    </div>
+                                    <div>
+                                        <x-form.field label="Jenis Kelamin" name="jenis_kelamin" :required="true">
+                                            <x-form.select name="jenis_kelamin" wire:model="jenis_kelamin">
+                                                <option value="L">Laki-laki</option>
+                                                <option value="P">Perempuan</option>
+                                            </x-form.select>
+                                        </x-form.field>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <x-form.field label="Tempat Lahir" name="tempat_lahir">
+                                        <x-form.input name="tempat_lahir" wire:model="tempat_lahir" placeholder="Contoh: Bandung" icon="map-pin" />
+                                    </x-form.field>
+                                    <x-form.field label="Tanggal Lahir" name="tanggal_lahir">
+                                        <x-form.datepicker name="tanggal_lahir" wire:model="tanggal_lahir" :enableTime="false" dateFormat="Y-m-d" altFormat="j F Y" placeholder="Pilih tanggal lahir..." />
+                                    </x-form.field>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <x-form.field label="Pekerjaan / Profesi" name="pekerjaan_profesi">
+                                        <x-form.input name="pekerjaan_profesi" wire:model="pekerjaan_profesi" placeholder="Contoh: Guru Olahraga" icon="briefcase" />
+                                    </x-form.field>
+                                    <x-form.field label="Pendidikan Terakhir" name="pendidikan_terakhir">
+                                        <x-form.select name="pendidikan_terakhir" wire:model="pendidikan_terakhir">
+                                            <option value="">— belum diisi —</option>
+                                            @foreach($pendidikanModal as $jenjang)
+                                                <option value="{{ $jenjang }}">{{ $jenjang }}</option>
+                                            @endforeach
+                                        </x-form.select>
+                                    </x-form.field>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <x-form.field label="Kecamatan" name="kecamatan_id" :required="true">
+                                        <x-form.select name="kecamatan_id" wire:model.live="kecamatan_id">
+                                            <option value="">— pilih kecamatan —</option>
+                                            @foreach($kecamatanModal as $kec)
+                                                <option value="{{ $kec->id }}">Kec. {{ $kec->nama_kecamatan }}</option>
+                                            @endforeach
+                                        </x-form.select>
+                                    </x-form.field>
+                                    <x-form.field label="Desa / Kelurahan" name="desa_kelurahan_id">
+                                        <x-form.select name="desa_kelurahan_id" wire:model="desa_kelurahan_id">
+                                            <option value="">— tingkat kecamatan —</option>
+                                            @foreach($desaModal as $desaOpsional)
+                                                <option value="{{ $desaOpsional->id }}">
+                                                    {{ $desaOpsional->nama_desa_kelurahan }}@if($desaModalInduk !== '' && $desaOpsional->kecamatan_id !== $desaModalInduk) (di luar kecamatan terpilih)@endif
+                                                </option>
+                                            @endforeach
+                                        </x-form.select>
+                                    </x-form.field>
+                                </div>
+
+                                <x-form.field label="Alamat Domisili" name="alamat_domisili">
+                                    <x-form.textarea name="alamat_domisili" wire:model="alamat_domisili" :rows="2" placeholder="Minimal 10 karakter, Kosongkan untuk menghapus" />
+                                </x-form.field>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <x-form.field label="Nomor Telepon" name="nomor_telepon">
+                                        <x-form.input type="text" name="nomor_telepon" wire:model="nomor_telepon" placeholder="Contoh: 081234567890" icon="phone" />
+                                    </x-form.field>
+                                    <x-form.field label="Email" name="email">
+                                        <x-form.input type="email" name="email" wire:model="email" placeholder="Contoh: duta@kormibdg.id" icon="mail" />
+                                    </x-form.field>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <x-form.field label="Instagram" name="akun_instagram">
+                                        <div class="relative">
+                                            <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400 font-bold text-xs">@</span>
+                                            <input
+                                                type="text"
+                                                id="akun_instagram"
+                                                name="akun_instagram"
+                                                wire:model="akun_instagram"
+                                                placeholder="username_instagram"
+                                                class="w-full pl-8 pr-4 py-2.5 bg-slate-50 border {{ $errors->has('akun_instagram') ? 'border-rose-400 ring-2 ring-rose-400/20' : 'border-slate-200 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15' }} text-slate-800 rounded-xl text-xs font-semibold focus:bg-white focus:outline-none transition-all"
+                                            >
+                                        </div>
+                                    </x-form.field>
+                                    <div></div>
+                                </div>
+                            </div>
+
+                            <div class="lg:col-span-5 space-y-4">
+                                <x-form.image-upload
+                                    :upload="$uploadFotoDuta"
+                                    :savedPath="$foto_url"
+                                    name="uploadFotoDuta"
+                                    inputId="uploadFotoDutaWilayah"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    emptyTitle="Pilih Pas Foto Duta"
+                                    emptySubtitle="Format JPG, PNG, WEBP — otomatis dikompres ≤ 1 MB"
+                                    aspectRatio="h-52 sm:h-60"
+                                />
+
+                                <x-form.field label="Kategori Duta" name="kategori_duta" :required="true">
+                                    <x-form.select name="kategori_duta" wire:model="kategori_duta">
+                                        @foreach($kategoriModal as $kategori)
+                                            <option value="{{ $kategori }}">{{ $kategori }}</option>
+                                        @endforeach
+                                    </x-form.select>
+                                </x-form.field>
+
+                                <x-form.field label="Tahun Pemilihan" name="tahun_pemilihan" :required="true">
+                                    <x-form.input type="number" name="tahun_pemilihan" wire:model="tahun_pemilihan" :min="2020" :max="2034" icon="calendar-days" />
+                                </x-form.field>
+
+                                <x-form.field label="Gelar / Prestasi" name="gelar_prestasi">
+                                    <x-form.input name="gelar_prestasi" wire:model="gelar_prestasi" placeholder="Contoh: Juara 1 Senam Bugar Jabar 2025" icon="award" />
+                                </x-form.field>
+
+                                <x-form.field label="Deskripsi Prestasi" name="deskripsi_prestasi">
+                                    <x-form.textarea name="deskripsi_prestasi" wire:model="deskripsi_prestasi" :rows="3" placeholder="Jejak kejuaraan, sertifikasi, atau peran penggerak di masyarakat" />
+                                </x-form.field>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:grid-cols-1">
+                                    <x-form.field label="Bank" name="nama_bank">
+                                        <x-form.select name="nama_bank" wire:model="nama_bank">
+                                            <option value="">— belum diisi —</option>
+                                            @foreach($bankModal as $bank)
+                                                <option value="{{ $bank }}">{{ $bank }}</option>
+                                            @endforeach
+                                        </x-form.select>
+                                    </x-form.field>
+                                    <x-form.field label="Nomor Rekening" name="nomor_rekening">
+                                        {{-- type=text + inputmode numeric: nomor berawal nol hilang kalau input angka. --}}
+                                        <x-form.input
+                                            type="text"
+                                            name="nomor_rekening"
+                                            wire:model="nomor_rekening"
+                                            placeholder="Contoh: 0012345678"
+                                            icon="credit-card"
+                                            inputmode="numeric"
+                                            maxlength="25"
+                                        />
+                                    </x-form.field>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100">
+                            <p class="text-[11px] text-slate-400 font-semibold">
+                                Status keaktifan, unggulan, dan persetujuan pendaftaran tetap diubah dari halaman Duta Olahraga.
+                            </p>
+                            <div class="flex items-center gap-3">
+                                <x-ui.button variant="outline" size="default" wire:click="tutupFormProfil">
+                                    Batal
+                                </x-ui.button>
+                                <x-ui.button variant="emerald" size="default" icon="check" type="submit" loading-target="simpanProfil">
+                                    Simpan Profil
+                                </x-ui.button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
     @else
     <!-- Tabel Wilayah -->
     <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
